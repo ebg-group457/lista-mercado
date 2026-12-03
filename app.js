@@ -1,4 +1,4 @@
-import { STORES, PALETTE, COMMON, WORDS, UNITS } from './data.js';
+import { STORES, PALETTE, COMMON, WORDS, UNITS, SECTIONS, classify } from './data.js';
 import { FamilySync, normalizeCode } from './sync.js';
 
 /* ================= estado ================= */
@@ -8,9 +8,9 @@ const uid = () => Math.random().toString(36).slice(2, 8) + now().toString(36).sl
 const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, prefs:{}, lists:null, currentId:null });
-S.customUnits ||= {};
-let L = load(LKEY, { view:'todas', theme:'dia', collapsed:{}, lastStore:'cualquiera', filterStore:null, deviceId:uid(), name:'', family:null });
+let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, sectionPrefs:{}, prefs:{}, lists:null, currentId:null });
+S.customUnits ||= {}; S.sectionPrefs ||= {};
+let L = load(LKEY, { view:'todas', theme:'dia', collapsed:{}, lastStore:'cualquiera', filterStore:null, storeOrder:null, deviceId:uid(), name:'', family:null });
 if (L.view === 'tiendas' || L.view === 'junto') { L.view = 'todas'; }
 function load(k, d){ try { return Object.assign(d, JSON.parse(localStorage.getItem(k)) || {}); } catch { return d; } }
 function saveLocal(){ localStorage.setItem(LKEY, JSON.stringify(L)); }
@@ -49,7 +49,7 @@ function prune(){ // borra lápidas viejas (45 días)
 /* ---- fusión: gana el cambio más reciente por ítem ---- */
 function mergeInto(target, remote){
   let changed = false;
-  for (const col of ['items','storeCfg','customStores','customUnits','prefs']){
+  for (const col of ['items','storeCfg','customStores','customUnits','sectionPrefs','prefs']){
     const src = remote?.[col] || {}; target[col] ||= {};
     for (const [k, v] of Object.entries(src)){
       const cur = target[col][k];
@@ -60,10 +60,25 @@ function mergeInto(target, remote){
 }
 
 /* ================= tiendas ================= */
-const allStores = () => [
+const baseStores = () => [
   ...STORES,
   ...Object.values(S.customStores).filter(s => !s.deleted).map(s => ({...s, custom:true})),
 ];
+/* Orden de tiendas: personal de cada celular (L.storeOrder). Una tienda que el orden guardado no conoce
+   (Gran Colombia en una lista vieja, un mercado nuevo) entra justo después de la que la precede de fábrica. */
+function allStores(){
+  const base = baseStores(), ord = L.storeOrder;
+  if (!Array.isArray(ord) || !ord.length) return base;
+  const byId = new Map(base.map(s => [s.id, s]));
+  const res = []; for (const id of ord) if (byId.has(id) && !res.includes(id)) res.push(id);
+  const have = new Set(res);
+  base.forEach((s, i) => {
+    if (have.has(s.id)) return;
+    let j = i - 1; while (j >= 0 && !have.has(base[j].id)) j--;
+    res.splice(j >= 0 ? res.indexOf(base[j].id) + 1 : 0, 0, s.id); have.add(s.id);
+  });
+  return res.map(id => byId.get(id));
+}
 const storeById = id => allStores().find(s => s.id === id) || STORES.at(-1);
 const isHidden = id => !!S.storeCfg[id]?.hidden;
 const visibleStores = () => allStores().filter(s => !isHidden(s.id));
@@ -149,10 +164,23 @@ const STRIKE = `<svg class="strike" viewBox="0 0 100 14" preserveAspectRatio="no
 const TICK = `<svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><path class="box" d="M5 6.5 C 11 5, 19 5.5, 25 5.2 C 25.6 12, 25.2 19, 24.8 25 C 18 25.6, 11 25.3, 5.4 24.8 C 4.8 18, 5.2 12, 5 6.5 Z"/><path class="chk" d="M8.5 15.5 L 13.5 21 L 27 4"/></svg>`;
 
 const live = () => Object.values(S.items).filter(i => !i.deleted);
+/* Secciones del supermercado: el ítem guarda su sección (it.section) y viaja con él; si no la trae
+   (ítems de versiones viejas) se calcula al mostrar. La elección del usuario se recuerda por nombre (S.sectionPrefs). */
+const SEC_BY_ID = Object.fromEntries(SECTIONS.map(x => [x.id, x]));
+function sectionFor(name){ const p = S.sectionPrefs[norm(name)]; return (p && SEC_BY_ID[p.section]) ? p.section : classify(name); }
+const sectionOf = it => (it.section && SEC_BY_ID[it.section]) ? it.section : sectionFor(it.name);
+function secGroups(items){
+  const m = new Map();
+  for (const it of items){ const id = sectionOf(it); if (!m.has(id)) m.set(id, []); m.get(id).push(it); }
+  return SECTIONS.filter(x => m.has(x.id)).map(x => ({ sec:x, items:m.get(x.id).sort(byName) }));
+}
 // Orden alfabético al mostrar (es-CO, sin mayúsculas ni tildes; la ñ cuenta como letra aparte). No toca lo guardado.
 const COLLATOR = new Intl.Collator('es-CO', { sensitivity:'base', numeric:true });
 const byName = (a, b) => COLLATOR.compare(a.name, b.name) || (a.createdAt||0) - (b.createdAt||0);
 
+const SHARE_ICO = `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M6 12v6.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const subHTML = sec => `<li class="subsec" data-sec="${sec.id}"><span>${esc(sec.name)}</span></li>`;
+const groupsHTML = items => secGroups(items).map(g => subHTML(g.sec) + g.items.map(i => itemHTML(i, i.id===freshId)).join('')).join('');
 function itemHTML(it, fresh){
   const who = L.family && it.by && it.by !== L.name ? `<span class="who">· ${esc(it.by)}</span>` : '';
   return `<li class="item ${it.done?'is-done':''} ${fresh?'pop':''}" data-id="${it.id}">
@@ -183,8 +211,10 @@ function renderStoreHead(){
   const stampTxt = (st.short||st.name).replace(/<[^>]+>/g,'').trim();
   const title = stampTxt.toLowerCase() === st.name.toLowerCase() ? 'Solo esta tienda' : st.name;
   el.innerHTML = `${stamp(st,'lg')}<div class="sh-text"><span class="sh-name">${esc(title)}</span><span class="sh-meta">${meta}</span></div>
+    <button type="button" class="sh-share" id="shShare" aria-label="Compartir ${esc(st.name)}">${SHARE_ICO}</button>
     <button type="button" class="sh-all" id="shAll">Toda la lista</button>`;
   el.querySelector('#shAll').onclick = () => goTodas();
+  el.querySelector('#shShare').onclick = () => shareSheet(st.id);
 }
 function goTodas(){
   L.view = 'todas'; L.filterStore = null; saveLocal(); render(); buzz(5);
@@ -210,7 +240,7 @@ function render(){
       ? `<div class="empty">Nada anotado para <b>${esc(stFilt.name)}</b>.<br>Escríbalo abajo y queda en esta tienda.</div>`
       : `<div class="empty">La lista está limpia.<br>Escriba abajo lo que <b>hace falta</b>,<br>escoja la tienda y listo.</div>`;
   } else if (L.view === 'tienda'){
-    if (pending.length) h += `<section class="sec"><ul class="items">${pending.map(i => itemHTML(i, i.id===freshId)).join('')}</ul></section>`;
+    if (pending.length) h += `<section class="sec"><ul class="items">${groupsHTML(pending)}</ul></section>`;
   } else {
     const order = allStores();
     for (const st of order){
@@ -221,8 +251,9 @@ function render(){
         <div class="sec-h"><button class="chev" data-act="collapse" aria-label="Plegar"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
           <span data-act="filter" style="display:contents">${stamp(st,'lg')}</span>${st.custom && (st.short||'') !== st.name ? `<span class="sec-name" data-act="filter">${esc(st.name)}</span>` : ''}<span class="leader" data-act="filter"></span>
           <span class="count" data-act="filter">${its.length} ${its.length===1?'falta':'faltan'}</span>
+          <button class="share-here" data-act="sharestore" aria-label="Compartir ${esc(st.name)}">${SHARE_ICO}</button>
           <button class="add-here" data-act="addhere" aria-label="Ver ${esc(st.name)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div>
-        <ul class="items">${its.map(i => itemHTML(i, i.id===freshId)).join('')}</ul></section>`;
+        <ul class="items">${groupsHTML(its)}</ul></section>`;
     }
   }
   if (items.length && !pending.length) h += `<div class="empty" style="padding-top:0">¡Todo comprado${stFilt?` en ${esc(stFilt.name)}`:''}! <b>Bien mercado.</b></div>`;
@@ -416,7 +447,7 @@ function addFromComposer(){
     dup.updatedAt = now(); freshId = dup.id;
     toast(`«${name}» ya estaba en la lista`);
   } else {
-    const it = { id:uid(), name, qty, unit: unit||'', store:dest, done:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
+    const it = { id:uid(), name, qty, unit: unit||'', store:dest, section: sectionFor(name), done:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
     S.items[it.id] = it; freshId = it.id;
   }
   learn(name, dest);
@@ -508,6 +539,7 @@ listEl.addEventListener('click', e => {
   else if (act === 'collapse'){ const st = a.closest('.sec').dataset.store; L.collapsed[st] = !L.collapsed[st]; saveLocal(); render(); }
   else if (act === 'filter' || act === 'addhere'){ const st = a.closest('.sec').dataset.store; goTienda(st, { focus: act==='addhere' }); }
   else if (act === 'clear') clearDone();
+  else if (act === 'sharestore'){ const st = a.closest('.sec').dataset.store; shareSheet(st); }
 });
 
 /* ================= toast ================= */
@@ -536,11 +568,13 @@ function editSheet(id){
   let st = it.store;
   let parsed = splitQtyUnit(it.qty, it.unit);
   let eUnit = parsed.unit || '';
+  const curSec = sectionOf(it);
   openSheet(`<h2>Editar</h2>
     <label for="eName">Producto</label><input class="field" id="eName" value="${esc(it.name)}" maxlength="60">
     <label>Cantidad</label><div class="e-qtyrow"><input class="field" id="eQty" value="${esc(parsed.qty)}" placeholder="ej. 2" maxlength="8" inputmode="decimal">
       <select class="field" id="eUnit" aria-label="Unidad">${[...allUnits(), ...(eUnit && !allUnits().some(u => u.id===eUnit) ? [unitById(eUnit)] : [])].map(u => `<option value="${esc(u.id)}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
     <label>Comprar en</label><div class="grid-stamps" id="eStores">${visibleStores().map(s => `<button type="button" class="pick" role="radio" aria-checked="${s.id===st}" data-store="${s.id}">${stamp(s,'lg')}</button>`).join('')}</div>
+    <label for="eSec">Sección del supermercado</label><select class="field" id="eSec" aria-label="Sección">${SECTIONS.map(x => `<option value="${x.id}" ${x.id===curSec?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
     root.querySelector('#eStores').addEventListener('click', e => {
       const b = e.target.closest('.pick'); if (!b) return; st = b.dataset.store;
@@ -557,7 +591,12 @@ function editSheet(id){
       let unit = root.querySelector('#eUnit').value;
       const p = parseQtyUnit(qty); if (p){ qty = p.qty; unit = p.unit; }
       pushUndo(`Editado: ${name}`, [id]);
-      Object.assign(it, { name, qty, unit, store: st, updatedAt: now() });
+      // sección: si la cambió a mano se recuerda para ese nombre; si solo cambió el nombre, se vuelve a clasificar
+      const secPick = root.querySelector('#eSec').value;
+      let section = secPick;
+      if (secPick !== curSec){ S.sectionPrefs[norm(name)] = { name, section:secPick, updatedAt: now() }; }
+      else if (norm(name) !== norm(it.name)) section = sectionFor(name);
+      Object.assign(it, { name, qty, unit, store: st, section, updatedAt: now() });
       learn(name, st); commit(); closeSheet(); render();
     };
   });
@@ -569,7 +608,8 @@ function menuSheet(){
     <li><button data-m="lists">Mis listas <small>${esc(cur().name)}</small></button></li>
     <li><button data-m="fam">Lista familiar en línea <small>${esc(fam)}</small></button></li>
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
-    <li><button data-m="share">Mandar la lista por WhatsApp <small>como texto</small></button></li>
+    <li><button data-m="order">Ordenar tiendas <small>la que más usa, primero</small></button></li>
+    <li><button data-m="share">Compartir la lista <small>toda o por tienda</small></button></li>
     <li><button data-m="theme">Modo ${L.theme==='noche'?'día':'noche'}</button></li>
     <li><button data-m="clear">Limpiar</button></li>
   </ul><p class="small-note">Las insignias de tiendas son dibujos propios con los colores de cada cadena; no son logos oficiales.</p>`, root => {
@@ -578,7 +618,8 @@ function menuSheet(){
       if (m === 'lists') listsSheet();
       else if (m === 'fam') familySheet();
       else if (m === 'stores') storesSheet();
-      else if (m === 'share'){ closeSheet(); shareText(); }
+      else if (m === 'order') orderSheet();
+      else if (m === 'share') shareSheet();
       else if (m === 'theme'){ L.theme = L.theme === 'noche' ? 'dia' : 'noche'; saveLocal(); applyTheme(); closeSheet(); }
       else if (m === 'clear'){ closeSheet(); clearDone(); }
     });
@@ -728,16 +769,87 @@ function storesSheet(){
   draw();
 }
 
-function shareText(){
-  const items = live().filter(i => !i.done);
-  if (!items.length){ toast('No hay nada pendiente'); return; }
-  let t = '*Lista del mercado*\n';
-  for (const s of allStores()){
-    const its = items.filter(i => i.store === s.id); if (!its.length) continue;
-    t += `\n*${s.name}*\n` + its.map(i => `▢ ${i.name}${displayQty(i)?` (${displayQty(i)})`:''}`).join('\n') + '\n';
+/* ---- ordenar tiendas: de la que más usa a la que menos (orden de este celular) ---- */
+function saveStoreOrder(visIds){
+  // las ocultas conservan su puesto; las visibles se reacomodan en los puestos de las visibles
+  const full = allStores().map(x => x.id);
+  const slots = full.map((id, i) => isHidden(id) ? null : i).filter(i => i != null);
+  const out = [...full]; slots.forEach((pos, k) => { out[pos] = visIds[k]; });
+  L.storeOrder = out; saveLocal();
+}
+function orderSheet(){
+  let flash = null;
+  const draw = () => {
+    const sc = $('#sheet').scrollTop;
+    const vs = visibleStores();
+    openSheet(`<h2>Ordenar tiendas</h2><p>Ponga arriba la que más usa. Ese orden se usa en la barra de abajo, en «Toda la lista» y al compartir. Es de este celular.</p>
+      <ul class="order-rows">${vs.map((x, i) => `<li data-id="${x.id}" class="${x.id===flash?'flash':''}"><span class="ord-n">${i+1}</span>${stamp(x)}<span class="nmx">${(x.short||x.name).replace(/<[^>]+>/g,'').trim().toLowerCase()===x.name.toLowerCase() ? '' : esc(x.name)}</span>
+        <button type="button" class="ord-btn" data-mv="top" aria-label="Poner ${esc(x.name)} de primera" ${i===0?'disabled':''}><svg width="20" height="20" viewBox="0 0 24 24"><path d="M6 5h12M12 19V9M7 13l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" class="ord-btn" data-mv="up" aria-label="Subir ${esc(x.name)}" ${i===0?'disabled':''}><svg width="22" height="22" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" class="ord-btn" data-mv="down" aria-label="Bajar ${esc(x.name)}" ${i===vs.length-1?'disabled':''}><svg width="22" height="22" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></li>`).join('')}</ul>
+      <div class="btn-row"><button class="btn" id="ordReset" type="button">Orden de fábrica</button><button class="btn primary" id="ordOk" type="button">Listo</button></div>`, root => {
+      root.querySelector('.order-rows').addEventListener('click', e => {
+        const b = e.target.closest('[data-mv]'); if (!b || b.disabled) return;
+        const id = b.closest('li').dataset.id; const ids = visibleStores().map(x => x.id); const i = ids.indexOf(id);
+        const j = b.dataset.mv === 'top' ? 0 : b.dataset.mv === 'up' ? i-1 : i+1;
+        if (j < 0 || j >= ids.length) return;
+        ids.splice(i, 1); ids.splice(j, 0, id);
+        saveStoreOrder(ids); flash = id; buzz(6);
+        render(); renderPick(); draw();
+      });
+      root.querySelector('#ordReset').onclick = () => { L.storeOrder = null; saveLocal(); flash = null; render(); renderPick(); draw(); toast('Orden de fábrica'); };
+      root.querySelector('#ordOk').onclick = closeSheet;
+      $('#sheet').scrollTop = sc;
+      if (flash) root.querySelector(`li[data-id="${flash}"]`)?.scrollIntoView({ block:'nearest' });
+    });
+  };
+  draw();
+}
+
+/* ---- compartir: toda la lista o una sola tienda, con secciones y A-Z ---- */
+function buildShare({ store=null, done=false }={}){
+  const all = live();
+  const stores = allStores().filter(x => !store || x.id === store);
+  const title = `*Lista del mercado*${cur()?.name && cur().name !== 'Mi lista' ? ' — ' + cur().name : ''}`;
+  let t = title + '\n', n = 0;
+  for (const st of stores){
+    const its = all.filter(i => i.store === st.id && (done || !i.done));
+    if (!its.length) continue;
+    t += `\n*${st.name}*\n`;
+    for (const g of secGroups(its)){
+      t += `_${g.sec.name}_\n`;
+      for (const i of g.items.filter(x => !x.done)){ t += `▢ ${i.name}${displayQty(i)?` (${displayQty(i)})`:''}\n`; n++; }
+      for (const i of g.items.filter(x => x.done)){ t += `✓ ${i.name}${displayQty(i)?` (${displayQty(i)})`:''}\n`; n++; }
+    }
   }
-  if (navigator.share) navigator.share({ text:t }).catch(()=>{});
-  else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+  return { text: n ? t.trimEnd() : '', count: n };
+}
+function shareSheet(storeId=null){
+  let scope = storeId || 'todas', withDone = false;
+  const pend = id => live().filter(i => !i.done && (id==='todas' || i.store===id)).length;
+  const draw = () => {
+    const vs = allStores().filter(x => pend(x.id) || x.id === scope);
+    const { text, count } = buildShare({ store: scope==='todas' ? null : scope, done: withDone });
+    openSheet(`<h2>Compartir la lista</h2><p>Escoja qué mandar. Sale en texto, por tienda y por sección, en orden A–Z.</p>
+      <div class="sh-scope" role="radiogroup" aria-label="Qué compartir">
+        <button type="button" class="sh-chip all" role="radio" aria-checked="${scope==='todas'}" data-sc="todas">Toda la lista<small>${pend('todas')}</small></button>
+        ${vs.map(x => `<button type="button" class="sh-chip" role="radio" aria-checked="${scope===x.id}" data-sc="${x.id}">${stamp(x)}<small>${pend(x.id)}</small></button>`).join('')}
+      </div>
+      <div class="sh-opt"><span>Incluir lo ya comprado</span><button class="switch" type="button" role="switch" aria-checked="${withDone}" id="shDone" aria-label="Incluir lo ya comprado"></button></div>
+      <label>Así se va a ver</label><pre class="share-prev" id="shPrev">${count ? esc(text) : 'No hay nada pendiente ' + (scope==='todas' ? 'en la lista.' : 'en esta tienda.')}</pre>
+      <div class="btn-row"><button class="btn" id="shCopy" type="button" ${count?'':'disabled'}>Copiar</button><button class="btn primary" id="shGo" type="button" ${count?'':'disabled'}>Compartir</button></div>`, root => {
+      root.querySelector('.sh-scope').addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; scope = b.dataset.sc; draw(); });
+      root.querySelector('#shDone').onclick = () => { withDone = !withDone; draw(); };
+      root.querySelector('#shCopy').onclick = async () => {
+        try { await navigator.clipboard.writeText(text); toast('Lista copiada'); } catch { toast('No se pudo copiar'); }
+      };
+      root.querySelector('#shGo').onclick = () => {
+        if (navigator.share) navigator.share({ text }).catch(()=>{});
+        else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+      };
+    });
+  };
+  draw();
 }
 
 /* ================= listas guardadas ================= */
@@ -910,6 +1022,7 @@ function syncState(){
     storeCfg: S.storeCfg,
     customStores: S.customStores,
     customUnits: S.customUnits,
+    sectionPrefs: S.sectionPrefs,
     prefs: S.prefs,
     listMeta: { name: c.name, updatedAt: c.nameAt || c.updatedAt },
   };
@@ -1003,7 +1116,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   if (v === 'todas') goTodas();
   else goTienda(L.filterStore || pick || L.lastStore || 'cualquiera');
 }));
-window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, prefs:{} }); S.customUnits ||= {}; rebuildUnits(); migrateLists(); render(); renderPick(); paintListBtn(); } });
+window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, sectionPrefs:{}, prefs:{} }); S.customUnits ||= {}; S.sectionPrefs ||= {}; rebuildUnits(); migrateLists(); render(); renderPick(); paintListBtn(); } });
 window.addEventListener('online', paintPill); window.addEventListener('offline', paintPill);
 
 migrateLists();
@@ -1039,4 +1152,4 @@ if (hm){
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
