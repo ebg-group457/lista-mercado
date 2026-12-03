@@ -14,6 +14,24 @@ export const STORES = [
   { id:'cualquiera', name:'Donde sea',          short:'donde sea', bg:'transparent', fg:'#6B5A45', bd:'#8B7355' },
 ];
 
+
+// Unidades de medida. id se guarda en el ítem; aliases sirven para entender lo escrito.
+export const UNITS = [
+  { id:'',        short:'medida',  label:'Sin unidad' },
+  { id:'und',     short:'und',     label:'Unidades',     alias:'und unidad unidades un unds' },
+  { id:'kg',      short:'kg',      label:'Kilos (kg)',   alias:'kg kilo kilos kgs' },
+  { id:'g',       short:'g',       label:'Gramos (g)',   alias:'g gr gramo gramos grs' },
+  { id:'lb',      short:'lb',      label:'Libras (lb)',  alias:'lb lbs libra libras' },
+  { id:'L',       short:'L',       label:'Litros (L)',   alias:'l lt lts litro litros' },
+  { id:'ml',      short:'ml',      label:'Mililitros (ml)', alias:'ml mililitro mililitros' },
+  { id:'docena',  short:'docena',  plural:'docenas', label:'Docena',  alias:'docena docenas doc' },
+  { id:'paquete', short:'paquete', plural:'paquetes',label:'Paquete', alias:'paquete paquetes paq' },
+  { id:'bolsa',   short:'bolsa',   plural:'bolsas',  label:'Bolsa',   alias:'bolsa bolsas' },
+  { id:'caja',    short:'caja',    plural:'cajas',   label:'Caja',    alias:'caja cajas' },
+  { id:'mano',    short:'mano',    plural:'manos',   label:'Mano / manojo', alias:'mano manos manojo manojos' },
+  { id:'atado',   short:'atado',   plural:'atados',  label:'Atado',   alias:'atado atados' },
+];
+
 export const PALETTE = [
   ['#7A2E8E','#FFFFFF'],['#D35400','#FFFFFF'],['#1B4F72','#FFFFFF'],['#B03A2E','#FFF4D6'],
   ['#117A65','#FFFFFF'],['#F4D03F','#3B2F0B'],['#5D4037','#FBEFD9'],['#212F3D','#F7DC6F'],

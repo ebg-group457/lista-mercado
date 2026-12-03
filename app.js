@@ -1,4 +1,4 @@
-import { STORES, PALETTE, COMMON, WORDS } from './data.js';
+import { STORES, PALETTE, COMMON, WORDS, UNITS } from './data.js';
 import { FamilySync, normalizeCode } from './sync.js';
 
 /* ================= estado ================= */
@@ -9,7 +9,8 @@ const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} });
-let L = load(LKEY, { view:'tiendas', theme:'dia', collapsed:{}, lastStore:'cualquiera', deviceId:uid(), name:'', family:null });
+let L = load(LKEY, { view:'todas', theme:'dia', collapsed:{}, lastStore:'cualquiera', filterStore:null, deviceId:uid(), name:'', family:null });
+if (L.view === 'tiendas' || L.view === 'junto') { L.view = 'todas'; }
 function load(k, d){ try { return Object.assign(d, JSON.parse(localStorage.getItem(k)) || {}); } catch { return d; } }
 function saveLocal(){ localStorage.setItem(LKEY, JSON.stringify(L)); }
 function commit(){ prune(); localStorage.setItem(KEY, JSON.stringify(S)); sync?.schedule(); }
@@ -48,6 +49,43 @@ function stamp(st, cls=''){
   return `<span class="stamp s-${s.custom?'custom':s.id} ${cls}" style="${style}" title="${esc(s.name)}">${label}</span>`;
 }
 
+
+/* ================= unidades ================= */
+const UNIT_ALIAS = {};
+for (const u of UNITS) if (u.id) for (const a of (u.alias||u.id).split(/\s+/)) UNIT_ALIAS[a] = u.id;
+function unitById(id){ return UNITS.find(u => u.id === (id||'')) || UNITS[0]; }
+function matchUnit(w){ return w ? (UNIT_ALIAS[norm(w)] || null) : null; }
+function isOne(n){ return /^1([.,]0+)?$/.test(String(n).trim()); }
+function formatQty(qty, unit){
+  const n = String(qty||'').trim(), u = unit || '';
+  if (!n && !u) return '';
+  if (!u) return n;
+  const def = unitById(u);
+  const word = (!n || isOne(n) || !def.plural) ? (def.short || u) : def.plural;
+  // si la cantidad vieja ya trae la unidad escrita, no la duplicamos
+  const already = norm(n).endsWith(norm(def.short||u)) || (def.plural && norm(n).endsWith(norm(def.plural)));
+  if (already) return n;
+  return n ? `${n} ${word}` : word;
+}
+function displayQty(it){ return formatQty(it.qty, it.unit); }
+function parseQtyUnit(text){
+  const t = (text||'').trim(); if (!t) return null;
+  const m = t.match(/^(\d+[.,]?\d*)\s*([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
+  if (!m) return null;
+  const u = matchUnit(m[2]); if (!u) return null;
+  return { qty:m[1], unit:u };
+}
+function splitQtyUnit(qty, unit){
+  // parte un string viejo tipo "2 kg" o "1 libra" para el editor
+  if (unit){
+    const p = parseQtyUnit(String(qty||'').trim());
+    if (p) return p;
+    return { qty: String(qty||'').trim(), unit };
+  }
+  const p = parseQtyUnit(String(qty||'').trim());
+  return p || { qty: String(qty||'').trim(), unit:'' };
+}
+
 /* ================= preferencias por producto ================= */
 const COMMON_MAP = new Map(COMMON.map(([n, st]) => [norm(n), { name:n, store:st }]));
 function prefFor(name){
@@ -78,21 +116,59 @@ function itemHTML(it, fresh){
     <div class="bin">BORRAR</div>
     <div class="row">
       <button class="tick" type="button" aria-label="${it.done?'Desmarcar':'Marcar'} ${esc(it.name)}">${TICK}</button>
-      <div class="txt"><span class="nm">${esc(it.name)}${STRIKE}</span>${it.qty?`<span class="qtyb">${esc(it.qty)}</span>`:''}${who}</div>
+      <div class="txt"><span class="nm">${esc(it.name)}${STRIKE}</span>${displayQty(it)?`<span class="qtyb">${esc(displayQty(it))}</span>`:''}${who}</div>
       <button class="stamp-btn" type="button" data-act="edit" aria-label="Cambiar tienda" style="border:0;background:none;padding:4px">${stamp(it.store)}</button>
     </div></li>`;
 }
 
 let freshId = null;
+function filteredStore(){
+  if (L.view !== 'tienda') return null;
+  const id = L.filterStore || pick || L.lastStore || 'cualquiera';
+  return visibleStores().find(s => s.id === id) || storeById(id);
+}
+function renderStoreHead(){
+  const el = $('#storeHead');
+  const st = filteredStore();
+  if (!st){ el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.style.setProperty('--bg', st.bg === 'transparent' ? '#8B7355' : st.bg);
+  el.style.setProperty('--fg', st.fg);
+  const items = live().filter(i => i.store === st.id);
+  const pend = items.filter(i => !i.done).length, done = items.filter(i => i.done).length;
+  const meta = items.length ? (pend ? `${pend} ${pend===1?'falta':'faltan'}` + (done?` · ${done} en la bolsa`:'') : 'todo comprado') : 'nada anotado todavía';
+  const stampTxt = (st.short||st.name).replace(/<[^>]+>/g,'').trim();
+  const title = stampTxt.toLowerCase() === st.name.toLowerCase() ? 'Solo esta tienda' : st.name;
+  el.innerHTML = `${stamp(st,'lg')}<div class="sh-text"><span class="sh-name">${esc(title)}</span><span class="sh-meta">${meta}</span></div>
+    <button type="button" class="sh-all" id="shAll">Toda la lista</button>`;
+  el.querySelector('#shAll').onclick = () => goTodas();
+}
+function goTodas(){
+  L.view = 'todas'; L.filterStore = null; saveLocal(); render(); buzz(5);
+}
+function goTienda(id, {focus=false, auto=false}={}){
+  setPick(id, auto);
+  L.lastStore = id;
+  L.view = 'tienda';
+  L.filterStore = id;
+  saveLocal(); render(); updateHint(); buzz(6);
+  if (focus) nameIn.focus({ preventScroll:true });
+}
 function render(){
   const before = new Map([...listEl.querySelectorAll('.item')].map(el => [el.dataset.id, el.getBoundingClientRect().top]));
-  const items = live();
+  const all = live();
+  const stFilt = filteredStore();
+  const items = stFilt ? all.filter(i => i.store === stFilt.id) : all;
   const pending = items.filter(i => !i.done).sort((a,b) => a.createdAt - b.createdAt);
   const done = items.filter(i => i.done).sort((a,b) => (b.doneAt||0) - (a.doneAt||0));
   let h = '';
   if (!items.length){
-    h = `<div class="empty">La lista está limpia.<br>Escriba abajo lo que <b>hace falta</b>,<br>escoja la tienda y listo.</div>`;
-  } else if (L.view === 'tiendas'){
+    h = stFilt
+      ? `<div class="empty">Nada anotado para <b>${esc(stFilt.name)}</b>.<br>Escríbalo abajo y queda en esta tienda.</div>`
+      : `<div class="empty">La lista está limpia.<br>Escriba abajo lo que <b>hace falta</b>,<br>escoja la tienda y listo.</div>`;
+  } else if (L.view === 'tienda'){
+    if (pending.length) h += `<section class="sec"><ul class="items">${pending.map(i => itemHTML(i, i.id===freshId)).join('')}</ul></section>`;
+  } else {
     const order = allStores();
     for (const st of order){
       const its = pending.filter(i => i.store === st.id);
@@ -100,25 +176,24 @@ function render(){
       const col = L.collapsed[st.id] ? 1 : 0;
       h += `<section class="sec" data-store="${st.id}" data-collapsed="${col}">
         <div class="sec-h"><button class="chev" data-act="collapse" aria-label="Plegar"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
-          <span data-act="collapse" style="display:contents">${stamp(st,'lg')}</span>${st.custom && (st.short||'') !== st.name ? `<span class="sec-name" data-act="collapse">${esc(st.name)}</span>` : ''}<span class="leader" data-act="collapse"></span>
-          <span class="count">${its.length} ${its.length===1?'falta':'faltan'}</span>
-          <button class="add-here" data-act="addhere" aria-label="Añadir en ${esc(st.name)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div>
+          <span data-act="filter" style="display:contents">${stamp(st,'lg')}</span>${st.custom && (st.short||'') !== st.name ? `<span class="sec-name" data-act="filter">${esc(st.name)}</span>` : ''}<span class="leader" data-act="filter"></span>
+          <span class="count" data-act="filter">${its.length} ${its.length===1?'falta':'faltan'}</span>
+          <button class="add-here" data-act="addhere" aria-label="Ver ${esc(st.name)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div>
         <ul class="items">${its.map(i => itemHTML(i, i.id===freshId)).join('')}</ul></section>`;
     }
-  } else {
-    if (pending.length) h += `<section class="sec"><ul class="items">${pending.map(i => itemHTML(i, i.id===freshId)).join('')}</ul></section>`;
   }
-  if (items.length && !pending.length) h += `<div class="empty" style="padding-top:0">¡Todo comprado! <b>Bien mercado.</b></div>`;
+  if (items.length && !pending.length) h += `<div class="empty" style="padding-top:0">¡Todo comprado${stFilt?` en ${esc(stFilt.name)}`:''}! <b>Bien mercado.</b></div>`;
   if (done.length){
     const col = L.collapsed.__done ? 1 : 0;
     h += `<section class="sec done-sec" data-store="__done" data-collapsed="${col}">
       <div class="sec-h"><button class="chev" data-act="collapse" aria-label="Plegar"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
-      <span class="sec-name" data-act="collapse">Ya en la bolsa · ${done.length}</span><span class="leader" data-act="collapse" style="border:0"></span>
-      <button class="clear-btn" data-act="clear">Limpiar comprados</button></div>
+      <span class="sec-name" data-act="collapse">En la bolsa · ${done.length}</span><span class="leader" data-act="collapse" style="border:0"></span>
+      <button class="clear-btn" data-act="clear">Limpiar</button></div>
       <ul class="items">${done.map(i => itemHTML(i)).join('')}</ul></section>`;
   }
   listEl.innerHTML = h;
   freshId = null;
+  renderStoreHead();
   // FLIP: los ítems se deslizan a su nuevo puesto
   listEl.querySelectorAll('.item').forEach(el => {
     const t0 = before.get(el.dataset.id); if (t0 == null) return;
@@ -126,7 +201,10 @@ function render(){
     const row = el.querySelector('.row');
     row.animate([{ transform:`translateY(${dy}px)` }, { transform:'none' }], { duration:340, easing:'cubic-bezier(.2,.8,.2,1)' });
   });
-  $('#tally').textContent = items.length ? (pending.length ? `faltan ${pending.length}` : 'todo listo') : '';
+  const allPend = all.filter(i => !i.done).length;
+  $('#tally').textContent = stFilt
+    ? (items.length ? (pending.length ? `faltan ${pending.length}` : 'listo') : '')
+    : (all.length ? (allPend ? `faltan ${allPend}` : 'todo listo') : '');
   document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.view === L.view)));
 }
 
@@ -145,19 +223,68 @@ function setPick(id, auto=false){
 }
 $('#pickRow').addEventListener('click', e => {
   const b = e.target.closest('.pick'); if (!b) return;
-  setPick(b.dataset.store); L.lastStore = pick; saveLocal(); updateHint(); buzz(6);
-  $('#name').focus({ preventScroll:true });
+  goTienda(b.dataset.store, { focus:true });
 });
 
 /* ================= escribir rápido ================= */
 const nameIn = $('#name'), qtyIn = $('#qty');
-function parseLine(raw){
-  let name = raw.trim(), qty = qtyIn.value.trim();
-  const m = name.match(/^(\d+[.,]?\d*)\s*(kg|kilos?|lb|libras?|g|gr|l|litros?|und|unidades?|paquetes?|bolsas?|docenas?)?\s+(.+)$/i);
-  if (m && !qty){ qty = m[1] + (m[2] ? ' ' + m[2] : ''); name = m[3]; }
-  const m2 = name.match(/^(.+?)\s*x\s*(\d+)$/i);
-  if (m2 && !qty){ name = m2[1]; qty = m2[2]; }
-  return { name: name.charAt(0).toLowerCase() === name.charAt(0) ? name : name, qty };
+let unitSel = '';
+function setUnit(id, {render=true}={}){
+  unitSel = id || '';
+  const def = unitById(unitSel);
+  $('#unitLbl').textContent = unitSel ? def.short : 'medida';
+  $('#unitBtn').classList.toggle('has-unit', !!unitSel);
+  if (render && !$('#unitPop').hidden) renderUnitPop();
+}
+function renderUnitPop(){
+  $('#unitPop').innerHTML = UNITS.map(u => `<button type="button" class="unit-opt" role="option" data-unit="${u.id}" aria-selected="${(u.id||'')===unitSel}">${esc(u.id?u.short:u.label)}${u.id?`<small>${esc(u.label)}</small>`:''}</button>`).join('');
+}
+function toggleUnitPop(open){
+  const pop = $('#unitPop');
+  const show = open==null ? pop.hidden : open;
+  pop.hidden = !show;
+  $('#unitBtn').setAttribute('aria-expanded', String(!!show));
+  if (show) renderUnitPop();
+}
+$('#unitBtn').addEventListener('click', e => { e.preventDefault(); toggleUnitPop(); });
+$('#unitPop').addEventListener('click', e => {
+  const b = e.target.closest('.unit-opt'); if (!b) return;
+  setUnit(b.dataset.unit); toggleUnitPop(false); buzz(5);
+});
+document.addEventListener('pointerdown', e => {
+  if ($('#unitPop').hidden) return;
+  if (!e.target.closest('#unitPop') && !e.target.closest('#unitBtn')) toggleUnitPop(false);
+}, true);
+
+function takeQtyFromText(text){
+  // "2 kg arroz", "2kg arroz", "2 arroz", "2 kg"
+  const m = (text||'').trim().match(/^(\d+[.,]?\d*)(?:\s*([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+))?(?:\s+(.+))?$/);
+  if (!m) return null;
+  const u = m[2] ? matchUnit(m[2]) : '';
+  let name;
+  if (m[2] && !u) name = [m[2], m[3]].filter(Boolean).join(' '); // "2 arroz"
+  else name = (m[3]||'').trim();
+  if (!name) return null; // solo "2" o "2 kg" en el campo del producto
+  return { qty:m[1], unit:u||'', name };
+}
+function parseLine(raw, {fill=false}={}){
+  let name = raw.trim(), qty = qtyIn.value.trim(), unit = unitSel;
+  const fromBox = parseQtyUnit(qty);
+  if (fromBox){ qty = fromBox.qty; unit = fromBox.unit; }
+  const fromName = takeQtyFromText(name);
+  if (fromName){ name = fromName.name; qty = fromName.qty; if (fromName.unit) unit = fromName.unit; }
+  const m2 = name.match(/^(.+?)\s*x\s*(\d+[.,]?\d*)\s*([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)?$/i);
+  if (m2 && !qtyIn.value.trim()){
+    name = m2[1]; qty = m2[2]; if (m2[3] && matchUnit(m2[3])) unit = matchUnit(m2[3]);
+  }
+  if (fill && fromName){
+    const cur = qtyIn.value.trim();
+    if (!cur || cur === fromName.qty){
+      qtyIn.value = fromName.qty;
+      if (fromName.unit) setUnit(fromName.unit);
+    }
+  }
+  return { name, qty, unit };
 }
 function updateHint(){
   const { name } = parseLine(nameIn.value);
@@ -184,10 +311,20 @@ function renderSuggest(){
   box.innerHTML = sg.map(s => `<button type="button" class="sg" data-name="${esc(s.name)}">${s.store!=='cualquiera'?stamp(s.store):''}${esc(s.name)}</button>`).join('');
 }
 nameIn.addEventListener('input', () => {
-  const { name } = parseLine(nameIn.value);
-  const p = prefFor(name);
-  if (p) setPick(p.store, true); else if (pickAuto) setPick(L.lastStore, false);
+  const { name } = parseLine(nameIn.value, { fill:true });
+  if (L.view !== 'tienda'){
+    const p = prefFor(name);
+    if (p) setPick(p.store, true); else if (pickAuto) setPick(L.lastStore, false);
+  }
   renderSuggest(); updateHint();
+});
+qtyIn.addEventListener('input', () => {
+  const p = parseQtyUnit(qtyIn.value);
+  if (p){ qtyIn.value = p.qty; setUnit(p.unit); }
+});
+qtyIn.addEventListener('blur', () => {
+  const p = parseQtyUnit(qtyIn.value);
+  if (p){ qtyIn.value = p.qty; setUnit(p.unit); }
 });
 $('#suggest').addEventListener('pointerdown', e => e.preventDefault()); // no cierre el teclado
 $('#suggest').addEventListener('click', e => {
@@ -197,22 +334,24 @@ $('#suggest').addEventListener('click', e => {
 $('#composer').addEventListener('submit', e => { e.preventDefault(); addFromComposer(); });
 
 function addFromComposer(){
-  const { name, qty } = parseLine(nameIn.value);
+  const { name, qty, unit } = parseLine(nameIn.value, { fill:true });
   if (!name){ nameIn.focus(); return; }
+  const dest = (L.view === 'tienda' && (L.filterStore || pick)) || pick;
   const k = norm(name);
-  const dup = live().find(i => !i.done && norm(i.name) === k && i.store === pick);
+  const dup = live().find(i => !i.done && norm(i.name) === k && i.store === dest);
   if (dup){
-    dup.qty = qty || dup.qty; dup.updatedAt = now(); freshId = dup.id;
+    if (qty){ dup.qty = qty; dup.unit = unit || ''; }
+    dup.updatedAt = now(); freshId = dup.id;
     toast(`«${name}» ya estaba en la lista`);
   } else {
-    const it = { id:uid(), name, qty, store:pick, done:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
+    const it = { id:uid(), name, qty, unit: unit||'', store:dest, done:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
     S.items[it.id] = it; freshId = it.id;
   }
-  learn(name, pick);
+  learn(name, dest);
   const nid = freshId;
   commit(); render();
-  nameIn.value = ''; qtyIn.value = ''; $('#suggest').hidden = true; $('#hint').hidden = true;
-  if (pickAuto) setPick(L.lastStore, false);
+  nameIn.value = ''; qtyIn.value = ''; setUnit(''); $('#suggest').hidden = true; $('#hint').hidden = true;
+  if (L.view !== 'tienda' && pickAuto) setPick(L.lastStore, false);
   buzz(8);
   nameIn.focus({ preventScroll:true });
   requestAnimationFrame(() => listEl.querySelector(`.item[data-id="${nid}"]`)?.scrollIntoView({ block:'nearest', behavior:'smooth' }));
@@ -245,7 +384,8 @@ function removeItem(id){
   it.deleted = true; it.updatedAt = now(); commit(); render(); buzz(12);
 }
 function clearDone(){
-  const ids = live().filter(i => i.done).map(i => i.id); if (!ids.length) return;
+  const st = filteredStore();
+  const ids = live().filter(i => i.done && (!st || i.store === st.id)).map(i => i.id); if (!ids.length) return;
   pushUndo(`Se limpiaron ${ids.length} comprados`, ids);
   ids.forEach(id => { S.items[id].deleted = true; S.items[id].updatedAt = now(); });
   commit(); render();
@@ -294,7 +434,7 @@ listEl.addEventListener('click', e => {
   const act = a.dataset.act;
   if (act === 'edit') editSheet(a.closest('.item').dataset.id);
   else if (act === 'collapse'){ const st = a.closest('.sec').dataset.store; L.collapsed[st] = !L.collapsed[st]; saveLocal(); render(); }
-  else if (act === 'addhere'){ const st = a.closest('.sec').dataset.store; setPick(st); L.lastStore = st; saveLocal(); nameIn.focus(); }
+  else if (act === 'filter' || act === 'addhere'){ const st = a.closest('.sec').dataset.store; goTienda(st, { focus: act==='addhere' }); }
   else if (act === 'clear') clearDone();
 });
 
@@ -322,20 +462,30 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 function editSheet(id){
   const it = S.items[id]; if (!it) return;
   let st = it.store;
+  let parsed = splitQtyUnit(it.qty, it.unit);
+  let eUnit = parsed.unit || '';
   openSheet(`<h2>Editar</h2>
     <label for="eName">Producto</label><input class="field" id="eName" value="${esc(it.name)}" maxlength="60">
-    <label for="eQty">Cantidad</label><input class="field" id="eQty" value="${esc(it.qty||'')}" placeholder="ej. 2, 1 libra, 1 kg" maxlength="12">
+    <label>Cantidad</label><div class="e-qtyrow"><input class="field" id="eQty" value="${esc(parsed.qty)}" placeholder="ej. 2" maxlength="8" inputmode="decimal">
+      <select class="field" id="eUnit" aria-label="Unidad">${UNITS.map(u => `<option value="${u.id}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
     <label>Comprar en</label><div class="grid-stamps" id="eStores">${visibleStores().map(s => `<button type="button" class="pick" role="radio" aria-checked="${s.id===st}" data-store="${s.id}">${stamp(s,'lg')}</button>`).join('')}</div>
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
     root.querySelector('#eStores').addEventListener('click', e => {
       const b = e.target.closest('.pick'); if (!b) return; st = b.dataset.store;
       root.querySelectorAll('#eStores .pick').forEach(x => x.setAttribute('aria-checked', String(x === b))); buzz(6);
     });
+    root.querySelector('#eQty').addEventListener('input', ev => {
+      const p = parseQtyUnit(ev.target.value);
+      if (p){ ev.target.value = p.qty; root.querySelector('#eUnit').value = p.unit; }
+    });
     root.querySelector('#eDel').onclick = () => { closeSheet(); removeItem(id); };
     root.querySelector('#eSave').onclick = () => {
       const name = root.querySelector('#eName').value.trim(); if (!name) return;
+      let qty = root.querySelector('#eQty').value.trim();
+      let unit = root.querySelector('#eUnit').value;
+      const p = parseQtyUnit(qty); if (p){ qty = p.qty; unit = p.unit; }
       pushUndo(`Editado: ${name}`, [id]);
-      Object.assign(it, { name, qty: root.querySelector('#eQty').value.trim(), store: st, updatedAt: now() });
+      Object.assign(it, { name, qty, unit, store: st, updatedAt: now() });
       learn(name, st); commit(); closeSheet(); render();
     };
   });
@@ -348,7 +498,7 @@ function menuSheet(){
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
     <li><button data-m="share">Mandar la lista por WhatsApp <small>como texto</small></button></li>
     <li><button data-m="theme">Modo ${L.theme==='noche'?'día':'noche'}</button></li>
-    <li><button data-m="clear">Limpiar comprados</button></li>
+    <li><button data-m="clear">Limpiar</button></li>
   </ul><p class="small-note">Las insignias de tiendas son dibujos propios con los colores de cada cadena; no son logos oficiales.</p>`, root => {
     root.querySelector('.menu-list').addEventListener('click', e => {
       const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
@@ -394,7 +544,7 @@ function shareText(){
   let t = '*Lista del mercado*\n';
   for (const s of allStores()){
     const its = items.filter(i => i.store === s.id); if (!its.length) continue;
-    t += `\n*${s.name}*\n` + its.map(i => `▢ ${i.name}${i.qty?` (${i.qty})`:''}`).join('\n') + '\n';
+    t += `\n*${s.name}*\n` + its.map(i => `▢ ${i.name}${displayQty(i)?` (${displayQty(i)})`:''}`).join('\n') + '\n';
   }
   if (navigator.share) navigator.share({ text:t }).catch(()=>{});
   else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
@@ -477,7 +627,11 @@ function familySheet(){
 
 /* ================= arranque ================= */
 function applyTheme(){ document.documentElement.dataset.theme = L.theme; document.querySelector('meta[name=theme-color]').content = L.theme === 'noche' ? '#6E2816' : '#B5482F'; }
-document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { L.view = t.dataset.view; saveLocal(); render(); buzz(5); }));
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  const v = t.dataset.view;
+  if (v === 'todas') goTodas();
+  else goTienda(L.filterStore || pick || L.lastStore || 'cualquiera');
+}));
 window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} }); render(); } });
 window.addEventListener('online', paintPill); window.addEventListener('offline', paintPill);
 

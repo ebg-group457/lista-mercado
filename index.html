@@ -31,24 +31,29 @@
   <div class="perf" aria-hidden="true"></div>
 </header>
 
+<div class="top-stick">
 <nav class="tabs" role="tablist">
-  <button role="tab" data-view="tiendas" class="tab">Por tienda</button>
-  <button role="tab" data-view="junto" class="tab">Todo junto</button>
+  <button role="tab" data-view="todas" class="tab">Toda la lista</button>
+  <button role="tab" data-view="tienda" class="tab">Por tienda</button>
   <span class="tally" id="tally"></span>
 </nav>
+<div id="storeHead" class="store-head" hidden></div>
+</div>
 
 <main class="paper" id="paper">
   <div id="list"></div>
 </main>
 
 <form class="composer" id="composer" autocomplete="off">
+  <div class="unit-pop" id="unitPop" hidden role="listbox" aria-label="Unidad de medida"></div>
   <div class="suggest" id="suggest" hidden></div>
   <div class="hint" id="hint" hidden></div>
   <div class="stamps-row" id="pickRow" role="radiogroup" aria-label="Tienda"></div>
   <div class="write-row">
-    <input id="qty" class="qty" inputmode="text" placeholder="cant." maxlength="12" aria-label="Cantidad">
-    <input id="name" class="name-in" placeholder="¿Qué hace falta?" maxlength="60" enterkeyhint="done" aria-label="Producto">
-    <button class="add-btn" type="submit">Anotar</button>
+    <input id="qty" class="qty" inputmode="decimal" placeholder="cant." maxlength="8" aria-label="Cantidad">
+    <button type="button" class="unit-btn" id="unitBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Unidad de medida"><span id="unitLbl">medida</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></button>
+    <input id="name" class="name-in" placeholder="¿Qué falta?" maxlength="60" enterkeyhint="done" aria-label="Producto">
+    <button class="add-btn" type="submit" aria-label="Anotar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
   </div>
 </form>
 
