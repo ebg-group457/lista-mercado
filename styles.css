@@ -290,6 +290,8 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 @media (max-width:350px){ .sec-h .count{display:none} }
 
 /* ---------- compartir y ordenar ---------- */
+.store-head{flex-wrap:wrap; row-gap:4px}
+.store-head .sh-text{flex:1 1 150px}
 .store-head .sh-name{white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; font-size:20px}
 .store-head .sh-share{flex:none; width:40px; height:40px; border:1.5px solid var(--kraft-ink); background:var(--cream); color:var(--kraft-ink); border-radius:999px; display:grid; place-items:center}
 .store-head .sh-share:active{background:var(--paper-2)}
