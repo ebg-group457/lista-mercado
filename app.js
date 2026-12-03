@@ -8,7 +8,8 @@ const uid = () => Math.random().toString(36).slice(2, 8) + now().toString(36).sl
 const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{}, lists:null, currentId:null });
+let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, prefs:{}, lists:null, currentId:null });
+S.customUnits ||= {};
 let L = load(LKEY, { view:'todas', theme:'dia', collapsed:{}, lastStore:'cualquiera', filterStore:null, deviceId:uid(), name:'', family:null });
 if (L.view === 'tiendas' || L.view === 'junto') { L.view = 'todas'; }
 function load(k, d){ try { return Object.assign(d, JSON.parse(localStorage.getItem(k)) || {}); } catch { return d; } }
@@ -48,7 +49,7 @@ function prune(){ // borra lápidas viejas (45 días)
 /* ---- fusión: gana el cambio más reciente por ítem ---- */
 function mergeInto(target, remote){
   let changed = false;
-  for (const col of ['items','storeCfg','customStores','prefs']){
+  for (const col of ['items','storeCfg','customStores','customUnits','prefs']){
     const src = remote?.[col] || {}; target[col] ||= {};
     for (const [k, v] of Object.entries(src)){
       const cur = target[col][k];
@@ -76,9 +77,22 @@ function stamp(st, cls=''){
 
 
 /* ================= unidades ================= */
-const UNIT_ALIAS = {};
-for (const u of UNITS) if (u.id) for (const a of (u.alias||u.id).split(/\s+/)) UNIT_ALIAS[a] = u.id;
-function unitById(id){ return UNITS.find(u => u.id === (id||'')) || UNITS[0]; }
+/* Medidas propias (v5): S.customUnits[id] = { id, name, plural, updatedAt, deleted? }.
+   Al quitar una queda una lápida (deleted): desaparece del selector y del parser, pero los productos que
+   la usan siguen mostrando su texto. Se sincronizan con la familia dentro del mismo estado (clave nueva). */
+const customDef = c => ({ id:c.id, short:c.name, plural:c.plural || c.name, label:c.name, alias:[c.name, c.plural].filter(w => /^[a-záéíóúüñ]+$/i.test(w||'')).join(' '), custom:true });
+const customUnits = () => Object.values(S.customUnits || {}).filter(c => !c.deleted).sort((a,b) => (a.createdAt||0) - (b.createdAt||0) || a.name.localeCompare(b.name)).map(customDef);
+const allUnits = () => [...UNITS, ...customUnits()];
+let UNIT_ALIAS = {};
+function rebuildUnits(){
+  UNIT_ALIAS = {};
+  for (const u of allUnits()) if (u.id) for (const a of (u.alias||u.id).split(/\s+/)) UNIT_ALIAS[norm(a)] = u.id;
+}
+rebuildUnits();
+function unitById(id){
+  if (!id) return UNITS[0];
+  return UNITS.find(u => u.id === id) || (S.customUnits?.[id] ? customDef(S.customUnits[id]) : { id, short:id, label:id });
+}
 function matchUnit(w){ return w ? (UNIT_ALIAS[norm(w)] || null) : null; }
 function isOne(n){ return /^1([.,]0+)?$/.test(String(n).trim()); }
 function formatQty(qty, unit){
@@ -269,16 +283,17 @@ function setUnit(id, {render=true}={}){
 const squash = s => norm(s).replace(/[^a-z0-9ñ]/g, '');
 function unitHay(u){ return squash([u.id, u.short, u.plural, u.label, u.alias, u.buscar, u.id ? '' : 'sin unidad ninguna'].filter(Boolean).join(' ')); }
 function unitMatches(q){
-  const k = squash(q); if (!k) return UNITS;
-  const hits = UNITS.filter(u => unitHay(u).includes(k));
+  const k = squash(q); if (!k) return allUnits();
+  const hits = allUnits().filter(u => unitHay(u).includes(k));
   // primero las que empiezan por lo escrito
   const starts = u => [u.short, u.plural, u.label, u.buscar].filter(Boolean).some(t => squash(t).startsWith(k) || norm(t).split(/[\s\/-]+/).some(w => squash(w).startsWith(k)));
   return hits.sort((a, b) => starts(b) - starts(a));
 }
 function renderUnitPop(){
   const list = unitMatches($('#unitQ').value);
-  $('#unitList').innerHTML = list.map(u => `<button type="button" class="unit-opt" role="option" data-unit="${u.id}" aria-selected="${(u.id||'')===unitSel}">${esc(u.id?u.short:u.label)}${u.id?`<small>${esc(u.label)}</small>`:''}</button>`).join('');
+  $('#unitList').innerHTML = list.map(u => `<button type="button" class="unit-opt" role="option" data-unit="${esc(u.id)}" aria-selected="${(u.id||'')===unitSel}">${esc(u.id?u.short:u.label)}${u.id?`<small>${u.custom?'Medida propia':esc(u.label)}</small>`:''}</button>`).join('');
   $('#unitNone').hidden = list.length > 0;
+  $('#unitNone').dataset.q = list.length ? '' : $('#unitQ').value.trim();
 }
 function toggleUnitPop(open){
   const pop = $('#unitPop');
@@ -300,7 +315,11 @@ $('#unitQ').addEventListener('keydown', e => {
     const first = $('#unitList .unit-opt'); if (first){ setUnit(first.dataset.unit); toggleUnitPop(false); buzz(5); }
   } else if (e.key === 'Escape'){ e.preventDefault(); toggleUnitPop(false); }
 });
-$('#unitPop').addEventListener('click', e => {
+$('#unitAdd').addEventListener('click', () => {
+  const q = $('#unitNone').dataset.q || ''; // si la búsqueda no encontró nada, el nombre escrito pasa al formulario
+  toggleUnitPop(false); unitSheet(null, q);
+});
+$('#unitList').addEventListener('click', e => {
   const b = e.target.closest('.unit-opt'); if (!b) return;
   setUnit(b.dataset.unit); toggleUnitPop(false); buzz(5);
 });
@@ -520,7 +539,7 @@ function editSheet(id){
   openSheet(`<h2>Editar</h2>
     <label for="eName">Producto</label><input class="field" id="eName" value="${esc(it.name)}" maxlength="60">
     <label>Cantidad</label><div class="e-qtyrow"><input class="field" id="eQty" value="${esc(parsed.qty)}" placeholder="ej. 2" maxlength="8" inputmode="decimal">
-      <select class="field" id="eUnit" aria-label="Unidad">${UNITS.map(u => `<option value="${u.id}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
+      <select class="field" id="eUnit" aria-label="Unidad">${[...allUnits(), ...(eUnit && !allUnits().some(u => u.id===eUnit) ? [unitById(eUnit)] : [])].map(u => `<option value="${esc(u.id)}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
     <label>Comprar en</label><div class="grid-stamps" id="eStores">${visibleStores().map(s => `<button type="button" class="pick" role="radio" aria-checked="${s.id===st}" data-store="${s.id}">${stamp(s,'lg')}</button>`).join('')}</div>
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
     root.querySelector('#eStores').addEventListener('click', e => {
@@ -609,6 +628,80 @@ function newStoreSheet(){
   });
 }
 $('#addStoreBtn').addEventListener('click', newStoreSheet);
+
+/* ---- crear / editar medidas propias ---- */
+const unitSlug = n => squash(n);
+function guessPlural(n){
+  // «bulto»→bultos, «panal»→panales, «lápiz»→lápices, «bambú»→bambúes; en varias palabras solo la primera («tarro de miel»→«tarros de miel»)
+  const words = n.trim().split(/\s+/); let w = words[0];
+  if (/s$/i.test(w) && words.length === 1) return n.trim();             // «lunes», «kits»: ya viene en plural
+  if (/z$/i.test(w)) w = w.slice(0,-1) + 'ces';
+  else if (/[aeiouáéó]$/i.test(w)) w += 's';
+  else w += 'es';
+  words[0] = w; return words.join(' ');
+}
+function unitClash(name, plural, exceptId){
+  // ¿ya existe (de fábrica o propia)? Compara nombre y plural contra id, nombre, plural, etiqueta y sinónimos.
+  const keys = new Set([unitSlug(name), unitSlug(plural)].filter(Boolean));
+  for (const u of allUnits()){
+    if (!u.id || u.id === exceptId) continue;
+    const toks = [u.id, u.short, u.plural, u.label, ...(u.alias||'').split(/\s+/)].filter(Boolean).map(unitSlug);
+    if (toks.some(t => keys.has(t))) return u;
+  }
+  return null;
+}
+function usesOf(id){ return Object.values(S.lists || {}).reduce((n, l) => n + Object.values(l.items || {}).filter(i => !i.deleted && i.unit === id).length, 0); }
+function unitSheet(editId=null, prefill=''){
+  const ed = editId ? S.customUnits[editId] : null;
+  const mine = Object.values(S.customUnits).filter(c => !c.deleted);
+  openSheet(`<h2>${ed?'Editar medida':'Crear medida'}</h2><p>${ed?'Cambie cómo se escribe y el producto lo muestra de una vez.':'Para algo que se compra por una medida que no está: bulto, arroba, canasta…'}</p>
+    <label for="umName">Nombre de la medida (en singular)</label><input class="field" id="umName" placeholder="ej. bulto" maxlength="16" autocomplete="off" autocapitalize="off" value="${esc(ed?ed.name:prefill)}">
+    <label for="umPl">Plural <span style="text-transform:none;letter-spacing:0;font-weight:600">(solo si no sale bien solito)</span></label><input class="field" id="umPl" maxlength="18" autocomplete="off" autocapitalize="off" value="${esc(ed && ed.plural !== guessPlural(ed.name) ? ed.plural : '')}">
+    <label>Así se verá</label><div class="um-prev" id="umPrev"></div><p class="um-err" id="umErr" hidden></p>
+    <div class="btn-row">${ed?'<button class="btn danger" id="umDel" type="button">Quitar</button>':'<button class="btn" id="umNo" type="button">Ahora no</button>'}<button class="btn primary" id="umOk" type="button" style="flex:1.5">${ed?'Guardar':'Crear medida'}</button></div>
+    ${!ed && mine.length ? `<label>Mis medidas</label><ul class="um-list">${mine.map(c => `<li><span class="um-nm">${esc(c.name)}</span><small>${esc(c.plural||'')}</small><button type="button" class="btn" data-ed="${esc(c.id)}">Editar</button></li>`).join('')}</ul>` : ''}`, root => {
+    const nameEl = root.querySelector('#umName'), plEl = root.querySelector('#umPl'), err = root.querySelector('#umErr');
+    const vals = () => { const name = nameEl.value.trim().toLowerCase().replace(/\s+/g,' '); return { name, plural: (plEl.value.trim().toLowerCase().replace(/\s+/g,' ')) || (name ? guessPlural(name) : '') }; };
+    const paint = () => {
+      const { name, plural } = vals(); plEl.placeholder = name ? guessPlural(name) : 'ej. bultos';
+      root.querySelector('#umPrev').innerHTML = name ? `<span class="qtyb">1 ${esc(name)}</span><span class="qtyb">2 ${esc(plural)}</span>` : '<span class="um-hint">Escriba el nombre y vea cómo queda.</span>';
+      err.hidden = true;
+    };
+    paint(); nameEl.addEventListener('input', paint); plEl.addEventListener('input', paint);
+    const go = () => {
+      const { name, plural } = vals();
+      if (!name){ err.textContent = 'Escriba el nombre de la medida.'; err.hidden = false; nameEl.focus(); return; }
+      if (!/[a-záéíóúüñ]/i.test(name)){ err.textContent = 'La medida necesita al menos una letra.'; err.hidden = false; return; }
+      const dup = unitClash(name, plural, editId);
+      if (dup){
+        if (ed){ err.textContent = `Ya existe la medida «${dup.short}». Escoja otro nombre.`; err.hidden = false; return; }
+        closeSheet(); setUnit(dup.id); toast(`Ya existe «${dup.short}»; quedó seleccionada`); return;
+      }
+      if (ed){
+        S.customUnits[editId] = { ...ed, name, plural, updatedAt: now() };
+        commit(); rebuildUnits(); render(); setUnit(unitSel, {render:false}); closeSheet(); toast(`Medida «${name}» guardada`);
+      } else {
+        const id = unitSlug(name), old = S.customUnits[id];
+        S.customUnits[id] = { id, name, plural, createdAt: old?.createdAt || now(), updatedAt: now() }; // misma medida en dos celulares = mismo id
+        commit(); rebuildUnits(); closeSheet(); setUnit(id); toast(`Medida «${name}» creada`);
+      }
+      buzz(8);
+    };
+    root.querySelector('#umOk').onclick = go;
+    nameEl.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } });
+    plEl.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } });
+    root.querySelector('#umNo')?.addEventListener('click', closeSheet);
+    root.querySelector('#umDel')?.addEventListener('click', () => {
+      const n = usesOf(editId);
+      S.customUnits[editId] = { ...ed, deleted:true, updatedAt: now() };
+      commit(); rebuildUnits(); if (unitSel === editId) setUnit('');
+      render(); closeSheet();
+      toast(n ? `Medida «${ed.name}» quitada. ${n===1?'1 producto la seguirá':n+' productos la seguirán'} mostrando` : `Medida «${ed.name}» quitada`);
+    });
+    root.querySelector('.um-list')?.addEventListener('click', e => { const b = e.target.closest('[data-ed]'); if (b) unitSheet(b.dataset.ed); });
+    if (!ed) setTimeout(() => nameEl.focus(), 280);
+  });
+}
 
 function storesSheet(){
   let color = 0;
@@ -816,6 +909,7 @@ function syncState(){
     items: c.items,
     storeCfg: S.storeCfg,
     customStores: S.customStores,
+    customUnits: S.customUnits,
     prefs: S.prefs,
     listMeta: { name: c.name, updatedAt: c.nameAt || c.updatedAt },
   };
@@ -826,7 +920,7 @@ function applyRemote(remote){
   if (meta?.name && (meta.updatedAt||0) > (cur().nameAt||0)){
     cur().name = meta.name; cur().nameAt = meta.updatedAt; changed = true; paintListBtn();
   }
-  if (changed){ persist(); render(); renderPick(); sync?.schedule(); }
+  if (changed){ rebuildUnits(); persist(); render(); renderPick(); sync?.schedule(); }
   return changed;
 }
 async function startFamily(code, label, { joining=false }={}){
@@ -909,7 +1003,7 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   if (v === 'todas') goTodas();
   else goTienda(L.filterStore || pick || L.lastStore || 'cualquiera');
 }));
-window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} }); migrateLists(); render(); renderPick(); paintListBtn(); } });
+window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, prefs:{} }); S.customUnits ||= {}; rebuildUnits(); migrateLists(); render(); renderPick(); paintListBtn(); } });
 window.addEventListener('online', paintPill); window.addEventListener('offline', paintPill);
 
 migrateLists();
@@ -945,4 +1039,4 @@ if (hm){
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { newStoreSheet, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };

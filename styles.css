@@ -218,7 +218,10 @@ input{font:inherit}
 .unit-btn #unitLbl{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; text-align:left}
 .unit-btn svg{flex:none; opacity:.7}
 .unit-pop{position:absolute; left:10px; right:10px; bottom:calc(100% - 4px); background:var(--cream); border:2px solid var(--kraft-ink); border-radius:14px 14px 8px 8px; padding:0 10px 10px; max-height:min(58dvh,380px); overflow-y:auto; overscroll-behavior:contain; box-shadow:0 -8px 24px rgba(60,40,20,.25); z-index:6}
-.unit-list{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.unit-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.unit-list{display:contents}
+.unit-add{border-style:dashed; border-color:var(--kraft-ink); background:var(--cream); display:grid; place-items:center; color:var(--kraft-ink)}
+.unit-add:active{background:var(--paper-2)}
 .unit-search{position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; margin:0 -10px 8px; padding:10px 10px 8px; background:var(--cream); border-bottom:1.5px dashed var(--kraft-dk); color:var(--ink-soft)}
 .unit-search input{flex:1; min-width:0; height:42px; border:2px solid var(--kraft-dk); border-radius:10px; background:var(--paper); color:#233574; font-family:var(--hand); font-size:19px; padding:0 10px; outline:none; -webkit-appearance:none; appearance:none}
 .unit-search input:focus{border-color:var(--terra)}
@@ -266,3 +269,15 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .add-store svg{display:block}
 .np-prev{display:flex; align-items:center; min-height:46px}
 .np-prev .stamp{transform:rotate(-2deg)}
+
+/* ---------- medidas propias ---------- */
+.um-prev{display:flex; gap:10px; align-items:center; min-height:40px; flex-wrap:wrap}
+.um-prev .qtyb{font-size:20px}
+.um-hint{font-family:var(--hand); font-size:18px; color:var(--ink-soft)}
+.um-err{margin:8px 0 0!important; color:var(--terra-dk,#9C3A24)!important; font-weight:700}
+.um-err[hidden]{display:none}
+.um-list{list-style:none; margin:0; padding:0}
+.um-list li{display:flex; align-items:center; gap:8px; border-bottom:1px dashed var(--line); padding:6px 0}
+.um-list .um-nm{font-family:var(--hand); font-size:21px; font-weight:700; color:#233574}
+.um-list small{flex:1; color:var(--ink-soft); font-weight:700; font-size:12.5px}
+.um-list .btn{height:38px; font-size:13.5px; padding:0 12px}

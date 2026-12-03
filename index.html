@@ -50,7 +50,8 @@
 <form class="composer" id="composer" autocomplete="off">
   <div class="unit-pop" id="unitPop" hidden>
     <div class="unit-search"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.2 15.2L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="unitQ" type="search" placeholder="Buscar medida…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Buscar unidad de medida"></div>
-    <div class="unit-list" id="unitList" role="listbox" aria-label="Unidad de medida"></div>
+    <div class="unit-grid"><div class="unit-list" id="unitList" role="listbox" aria-label="Unidad de medida"></div>
+      <button type="button" class="unit-opt unit-add" id="unitAdd" aria-label="Crear medida" title="Crear medida"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.8" fill="none" stroke-linecap="round"/></svg></button></div>
     <p class="unit-none" id="unitNone" hidden>No hay una medida con ese nombre. Pruebe con otra palabra.</p>
   </div>
   <div class="suggest" id="suggest" hidden></div>
