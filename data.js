@@ -30,6 +30,12 @@ export const UNITS = [
   { id:'caja',    short:'caja',    plural:'cajas',   label:'Caja',    alias:'caja cajas' },
   { id:'mano',    short:'mano',    plural:'manos',   label:'Mano / manojo', alias:'mano manos manojo manojos' },
   { id:'atado',   short:'atado',   plural:'atados',  label:'Atado',   alias:'atado atados' },
+  // v4. «buscar» son palabras extra para el mini buscador (no para el parser).
+  { id:'kit',      short:'kit',      plural:'kits',      label:'Kits',            alias:'kit kits',                 buscar:'kit kits combo' },
+  { id:'sixpack',  short:'sixpack',  plural:'sixpacks',  label:'Sixpack',         alias:'sixpack sixpacks',         buscar:'six pack six-pack sixpack pack' },
+  { id:'panal',    short:'panal',    plural:'panales',   label:'Panal (huevos)',  alias:'panal panales',            buscar:'huevo huevos' },
+  { id:'frasco',   short:'frasco',   plural:'frascos',   label:'Frasco / tarro',  alias:'frasco frascos tarro tarros', buscar:'frasco tarro' },
+  { id:'sobre',    short:'sobre',    plural:'sobres',    label:'Sobre',           alias:'sobre sobres' },
 ];
 
 export const PALETTE = [

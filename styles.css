@@ -217,7 +217,14 @@ input{font:inherit}
 .unit-btn[aria-expanded="true"],.unit-btn:focus{box-shadow:0 0 0 3px rgba(181,72,47,.35)}
 .unit-btn #unitLbl{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; text-align:left}
 .unit-btn svg{flex:none; opacity:.7}
-.unit-pop{position:absolute; left:10px; right:10px; bottom:calc(100% - 4px); background:var(--cream); border:2px solid var(--kraft-ink); border-radius:14px 14px 8px 8px; padding:10px; display:grid; grid-template-columns:repeat(3,1fr); gap:6px; box-shadow:0 -8px 24px rgba(60,40,20,.25); z-index:6}
+.unit-pop{position:absolute; left:10px; right:10px; bottom:calc(100% - 4px); background:var(--cream); border:2px solid var(--kraft-ink); border-radius:14px 14px 8px 8px; padding:0 10px 10px; max-height:min(58dvh,380px); overflow-y:auto; overscroll-behavior:contain; box-shadow:0 -8px 24px rgba(60,40,20,.25); z-index:6}
+.unit-list{display:grid; grid-template-columns:repeat(3,1fr); gap:6px}
+.unit-search{position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; margin:0 -10px 8px; padding:10px 10px 8px; background:var(--cream); border-bottom:1.5px dashed var(--kraft-dk); color:var(--ink-soft)}
+.unit-search input{flex:1; min-width:0; height:42px; border:2px solid var(--kraft-dk); border-radius:10px; background:var(--paper); color:#233574; font-family:var(--hand); font-size:19px; padding:0 10px; outline:none; -webkit-appearance:none; appearance:none}
+.unit-search input:focus{border-color:var(--terra)}
+.unit-search input::-webkit-search-cancel-button{-webkit-appearance:none; appearance:none}
+.unit-none{margin:6px 2px 2px; padding:10px 6px; text-align:center; font-family:var(--hand); font-size:18px; color:var(--ink-soft)}
+.unit-none[hidden]{display:none}
 .unit-pop[hidden]{display:none!important}
 .unit-opt{border:1.5px solid var(--kraft-dk); background:var(--paper); color:var(--kraft-ink); border-radius:10px; min-height:44px; font-weight:700; font-size:13px; padding:6px 4px; line-height:1.15}
 .unit-opt small{display:block; font-weight:600; font-size:10.5px; color:var(--ink-soft); letter-spacing:.02em}
@@ -252,3 +259,10 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .list-ico{width:40px; height:40px; flex:none; border:0; background:transparent; color:var(--ink-soft); display:grid; place-items:center; border-radius:10px}
 .list-ico:active,.list-ico.danger:active{background:var(--paper-2)}
 .list-ico.danger{color:var(--terra)}
+
+/* ---------- botón + para crear un mercado ---------- */
+.add-store{flex:none; width:44px; height:44px; margin-bottom:4px; border:2px dashed var(--kraft-ink); border-radius:12px; background:var(--cream); color:var(--kraft-ink); display:grid; place-items:center; box-shadow:0 1px 0 rgba(0,0,0,.12); transform:rotate(-2deg)}
+.add-store:active{transform:translateY(1px) rotate(-2deg); background:var(--paper-2)}
+.add-store svg{display:block}
+.np-prev{display:flex; align-items:center; min-height:46px}
+.np-prev .stamp{transform:rotate(-2deg)}

@@ -93,8 +93,9 @@ function formatQty(qty, unit){
   return n ? `${n} ${word}` : word;
 }
 function displayQty(it){ return formatQty(it.qty, it.unit); }
+const fixSix = t => t.replace(/^(\d+[.,]?\d*\s*)six[\s-]+pack(s?)(?=\s|$)/i, '$1sixpack$2');
 function parseQtyUnit(text){
-  const t = (text||'').trim(); if (!t) return null;
+  const t = fixSix((text||'').trim()); if (!t) return null;
   const m = t.match(/^(\d+[.,]?\d*)\s*([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
   if (!m) return null;
   const u = matchUnit(m[2]); if (!u) return null;
@@ -134,6 +135,9 @@ const STRIKE = `<svg class="strike" viewBox="0 0 100 14" preserveAspectRatio="no
 const TICK = `<svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><path class="box" d="M5 6.5 C 11 5, 19 5.5, 25 5.2 C 25.6 12, 25.2 19, 24.8 25 C 18 25.6, 11 25.3, 5.4 24.8 C 4.8 18, 5.2 12, 5 6.5 Z"/><path class="chk" d="M8.5 15.5 L 13.5 21 L 27 4"/></svg>`;
 
 const live = () => Object.values(S.items).filter(i => !i.deleted);
+// Orden alfabético al mostrar (es-CO, sin mayúsculas ni tildes; la ñ cuenta como letra aparte). No toca lo guardado.
+const COLLATOR = new Intl.Collator('es-CO', { sensitivity:'base', numeric:true });
+const byName = (a, b) => COLLATOR.compare(a.name, b.name) || (a.createdAt||0) - (b.createdAt||0);
 
 function itemHTML(it, fresh){
   const who = L.family && it.by && it.by !== L.name ? `<span class="who">· ${esc(it.by)}</span>` : '';
@@ -184,8 +188,8 @@ function render(){
   const all = live();
   const stFilt = filteredStore();
   const items = stFilt ? all.filter(i => i.store === stFilt.id) : all;
-  const pending = items.filter(i => !i.done).sort((a,b) => a.createdAt - b.createdAt);
-  const done = items.filter(i => i.done).sort((a,b) => (b.doneAt||0) - (a.doneAt||0));
+  const pending = items.filter(i => !i.done).sort(byName);
+  const done = items.filter(i => i.done).sort(byName);
   let h = '';
   if (!items.length){
     h = stFilt
@@ -262,17 +266,40 @@ function setUnit(id, {render=true}={}){
   $('#unitBtn').classList.toggle('has-unit', !!unitSel);
   if (render && !$('#unitPop').hidden) renderUnitPop();
 }
+const squash = s => norm(s).replace(/[^a-z0-9ñ]/g, '');
+function unitHay(u){ return squash([u.id, u.short, u.plural, u.label, u.alias, u.buscar, u.id ? '' : 'sin unidad ninguna'].filter(Boolean).join(' ')); }
+function unitMatches(q){
+  const k = squash(q); if (!k) return UNITS;
+  const hits = UNITS.filter(u => unitHay(u).includes(k));
+  // primero las que empiezan por lo escrito
+  const starts = u => [u.short, u.plural, u.label, u.buscar].filter(Boolean).some(t => squash(t).startsWith(k) || norm(t).split(/[\s\/-]+/).some(w => squash(w).startsWith(k)));
+  return hits.sort((a, b) => starts(b) - starts(a));
+}
 function renderUnitPop(){
-  $('#unitPop').innerHTML = UNITS.map(u => `<button type="button" class="unit-opt" role="option" data-unit="${u.id}" aria-selected="${(u.id||'')===unitSel}">${esc(u.id?u.short:u.label)}${u.id?`<small>${esc(u.label)}</small>`:''}</button>`).join('');
+  const list = unitMatches($('#unitQ').value);
+  $('#unitList').innerHTML = list.map(u => `<button type="button" class="unit-opt" role="option" data-unit="${u.id}" aria-selected="${(u.id||'')===unitSel}">${esc(u.id?u.short:u.label)}${u.id?`<small>${esc(u.label)}</small>`:''}</button>`).join('');
+  $('#unitNone').hidden = list.length > 0;
 }
 function toggleUnitPop(open){
   const pop = $('#unitPop');
   const show = open==null ? pop.hidden : open;
   pop.hidden = !show;
   $('#unitBtn').setAttribute('aria-expanded', String(!!show));
-  if (show) renderUnitPop();
+  if (show){
+    $('#unitQ').value = ''; renderUnitPop();
+    $('#unitList').scrollTop = 0; pop.scrollTop = 0;
+    // en computador se escribe de una; en celular no abrimos el teclado sin que lo pidan
+    if (matchMedia('(hover:hover) and (pointer:fine)').matches) $('#unitQ').focus({ preventScroll:true });
+  }
 }
 $('#unitBtn').addEventListener('click', e => { e.preventDefault(); toggleUnitPop(); });
+$('#unitQ').addEventListener('input', renderUnitPop);
+$('#unitQ').addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ // Enter no debe anotar el producto: escoge la primera coincidencia
+    e.preventDefault();
+    const first = $('#unitList .unit-opt'); if (first){ setUnit(first.dataset.unit); toggleUnitPop(false); buzz(5); }
+  } else if (e.key === 'Escape'){ e.preventDefault(); toggleUnitPop(false); }
+});
 $('#unitPop').addEventListener('click', e => {
   const b = e.target.closest('.unit-opt'); if (!b) return;
   setUnit(b.dataset.unit); toggleUnitPop(false); buzz(5);
@@ -294,7 +321,7 @@ function takeQtyFromText(text){
   return { qty:m[1], unit:u||'', name };
 }
 function parseLine(raw, {fill=false}={}){
-  let name = raw.trim(), qty = qtyIn.value.trim(), unit = unitSel;
+  let name = fixSix(raw.trim()), qty = qtyIn.value.trim(), unit = unitSel;
   const fromBox = parseQtyUnit(qty);
   if (fromBox){ qty = fromBox.qty; unit = fromBox.unit; }
   const fromName = takeQtyFromText(name);
@@ -540,6 +567,49 @@ function menuSheet(){
 }
 $('#menuBtn').addEventListener('click', menuSheet);
 
+/* ---- crear mercado nuevo (botón + de la barra de tiendas y «Mis tiendas») ---- */
+const storeByName = name => allStores().find(s => norm(s.name) === norm(name));
+function createStore(name, colorIdx){
+  const id = 'c-' + uid(); const [bg, fg] = PALETTE[colorIdx % PALETTE.length];
+  S.customStores[id] = { id, name, short: name.length > 11 ? name.slice(0, 10) + '.' : name, bg, fg, updatedAt: now() };
+  commit();
+  return id;
+}
+function newStoreSheet(){
+  const used = Object.values(S.customStores).filter(s => !s.deleted).length;
+  let color = used % PALETTE.length;
+  openSheet(`<h2>Crear mercado</h2><p>Para un lugar que no está en la app: una tiendita, una galería, un vendedor de confianza.</p>
+    <label for="nmName">Nombre del mercado</label><input class="field" id="nmName" placeholder="ej. Surtimax, La 14, Doña Rosa" maxlength="22" autocomplete="off" enterkeyhint="done">
+    <label>Color</label><div class="swatches" id="nmCol">${PALETTE.map((p,i) => `<button type="button" class="swatch" role="radio" aria-checked="${i===color}" aria-label="Color ${i+1}" data-i="${i}" style="background:${p[0]}"></button>`).join('')}</div>
+    <label>Así se verá</label><div class="np-prev" id="nmPrev"></div>
+    <div class="btn-row"><button class="btn" id="nmNo" type="button">Ahora no</button><button class="btn primary" id="nmOk" type="button" style="flex:1.6">Crear mercado</button></div>`, root => {
+    const inp = root.querySelector('#nmName');
+    const paint = () => {
+      const name = inp.value.trim() || 'Mi mercado'; const [bg, fg] = PALETTE[color];
+      root.querySelector('#nmPrev').innerHTML = stamp({ id:'c-prev', custom:true, name, short: name.length > 11 ? name.slice(0, 10) + '.' : name, bg, fg }, 'lg');
+    };
+    paint();
+    inp.addEventListener('input', paint);
+    root.querySelector('#nmCol').addEventListener('click', e => { const b = e.target.closest('.swatch'); if (!b) return; color = +b.dataset.i; root.querySelectorAll('#nmCol .swatch').forEach(x => x.setAttribute('aria-checked', String(x===b))); paint(); buzz(5); });
+    root.querySelector('#nmNo').onclick = closeSheet;
+    const go = () => {
+      const name = inp.value.trim(); if (!name){ toast('Escriba el nombre del mercado'); inp.focus(); return; }
+      const dup = storeByName(name);
+      let id;
+      if (dup){ // ya existe (visible u oculto): la dejamos lista en vez de repetirla
+        id = dup.id;
+        if (isHidden(id)){ S.storeCfg[id] = { hidden:false, updatedAt: now() }; commit(); }
+        toast(`«${dup.name}» ya existía; quedó seleccionado`);
+      } else { id = createStore(name, color); toast(`Mercado «${name}» creado`); }
+      closeSheet(); renderPick(); goTienda(id, { focus:true });
+    };
+    root.querySelector('#nmOk').onclick = go;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } });
+    setTimeout(() => inp.focus(), 280);
+  });
+}
+$('#addStoreBtn').addEventListener('click', newStoreSheet);
+
 function storesSheet(){
   let color = 0;
   const draw = () => openSheet(`<h2>Mis tiendas</h2><p>Oculte las que no usa; las ocultas no salen al anotar.</p>
@@ -558,9 +628,8 @@ function storesSheet(){
       root.querySelector('#nsCol').addEventListener('click', e => { const b = e.target.closest('.swatch'); if (!b) return; color = +b.dataset.i; root.querySelectorAll('.swatch').forEach(x => x.setAttribute('aria-checked', String(x===b))); });
       root.querySelector('#nsAdd').onclick = () => {
         const name = root.querySelector('#nsName').value.trim(); if (!name) return;
-        const id = 'c-' + uid(); const [bg, fg] = PALETTE[color];
-        S.customStores[id] = { id, name, short: name.length > 11 ? name.slice(0, 10) + '.' : name, bg, fg, updatedAt: now() };
-        commit(); renderPick(); draw();
+        if (storeByName(name)){ toast(`«${storeByName(name).name}» ya está en sus tiendas`); return; }
+        createStore(name, color); renderPick(); draw();
       };
     });
   draw();
@@ -876,4 +945,4 @@ if (hm){
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { newStoreSheet, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
