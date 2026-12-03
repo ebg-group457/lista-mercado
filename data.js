@@ -1,0 +1,30 @@
+// Insignias propias (colores característicos + nombre). No son logos oficiales.
+export const STORES = [
+  { id:'d1',         name:'D1',                 short:'D1',        bg:'#E10A17', fg:'#FFFFFF' },
+  { id:'ara',        name:'Ara',                short:'ara',       bg:'#F26A1B', fg:'#FFFFFF', bd:'#C8102E' },
+  { id:'exito',      name:'Éxito',              short:'éxito',     bg:'#FFDD00', fg:'#1D1D1B' },
+  { id:'carulla',    name:'Carulla',            short:'Carulla',   bg:'#00573F', fg:'#F4E9C8' },
+  { id:'pricesmart', name:'PriceSmart',         short:'PriceSmart',bg:'#0A4DA2', fg:'#FFFFFF' },
+  { id:'olimpica',   name:'Olímpica',           short:'<i></i>Olímpica', bg:'#C8102E', fg:'#FFFFFF' },
+  { id:'jumbo',      name:'Jumbo',              short:'Jumbo',     bg:'#00A04A', fg:'#FFFFFF' },
+  { id:'makro',      name:'Makro',              short:'makro',     bg:'#FFD200', fg:'#D7141A', bd:'#D7141A' },
+  { id:'isimo',      name:'Isimo',              short:'isimo',     bg:'#1C8C87', fg:'#FFFFFF' },
+  { id:'barrio',     name:'Tienda de barrio',   short:'barrio',    bg:'#8B5A2B', fg:'#FBEFD9' },
+  { id:'plaza',      name:'Plaza de mercado',   short:'plaza',     bg:'#5E7D2A', fg:'#FFF4D6' },
+  { id:'cualquiera', name:'Donde sea',          short:'donde sea', bg:'transparent', fg:'#6B5A45', bd:'#8B7355' },
+];
+
+export const PALETTE = [
+  ['#7A2E8E','#FFFFFF'],['#D35400','#FFFFFF'],['#1B4F72','#FFFFFF'],['#B03A2E','#FFF4D6'],
+  ['#117A65','#FFFFFF'],['#F4D03F','#3B2F0B'],['#5D4037','#FBEFD9'],['#212F3D','#F7DC6F'],
+];
+
+// Productos comunes en hogares colombianos, con la tienda típica sugerida.
+const P = (names, store) => names.split('|').map(n => [n, store]);
+export const COMMON = [
+  ...P('bananos|plátano maduro|plátano verde|papa pastusa|papa criolla|yuca|cebolla cabezona|cebolla larga|tomate|ajo|cilantro|aguacate|limones|mandarinas|naranjas|mango|guayabas|lulo|maracuyá|mora|tomate de árbol|zanahoria|habichuela|arveja|mazorca|ahuyama|fresas|papaya|piña|curuba|granadilla', 'plaza'),
+  ...P('pan|pan tajado|arepas|huevos|leche|gaseosa|chocolatina|bocadillo|mogollas|almojábanas|pandebonos', 'barrio'),
+  ...P('arroz|frijol|lentejas|garbanzos|panela|azúcar|sal|aceite|café|chocolate de mesa|harina PAN|harina de trigo|pasta|atún|sardinas|avena|galletas|maní|salsa de tomate|mayonesa|mostaza|caldo de gallina|color|comino|vinagre|queso campesino|queso doble crema|mantequilla|kumis|yogur|cuajada|jamón|salchichas|chorizos|pollo|carne molida|carne de res|costilla|pechuga|tilapia|jugo de caja|agua|cerveza|papel higiénico|jabón de loza|detergente|suavizante|límpido|esponjas|bolsas de basura|jabón de baño|champú|crema dental|desodorante|toallas de cocina|servilletas|pañales|comida del perro|arena del gato|velas|fósforos|pilas', 'cualquiera'),
+];
+
+export const WORDS = ['guayaba','tinto','arepa','panela','mango','lulo','bocadillo','aguacate','maracuya','buñuelo','natilla','chocolo','almojabana','pandebono','cuajada','sancocho','mazamorra','obleas','arequipe','platano','tamal','changua','ajiaco','bandeja','patacon','empanada','chontaduro','pitaya','guanabana','curuba','feijoa','granadilla','corozo','tomate','cafe','cacao','yuca','mora','papaya','achira'];

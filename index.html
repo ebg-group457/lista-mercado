@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Mercar · lista del mercado</title>
+<meta name="description" content="Lista del mercado por tienda para la casa: D1, Ara, Éxito, Carulla, PriceSmart, plaza y más. Compartida con la familia.">
+<meta name="theme-color" content="#B5482F">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Fraunces:ital,opsz,wght@0,9..144,700;1,9..144,800;1,9..144,900&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <div class="brand">
+      <h1>Mercar</h1>
+      <p class="sub">la lista del mercado de la casa</p>
+    </div>
+    <button class="fam-pill" id="famPill" type="button"><span class="dot"></span><span id="famPillTxt">Solo este celular</span></button>
+    <button class="icon-btn" id="menuBtn" type="button" aria-label="Menú">
+      <svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 7h16M4 12.5h12M4 18h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+    </button>
+  </div>
+  <div class="perf" aria-hidden="true"></div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-view="tiendas" class="tab">Por tienda</button>
+  <button role="tab" data-view="junto" class="tab">Todo junto</button>
+  <span class="tally" id="tally"></span>
+</nav>
+
+<main class="paper" id="paper">
+  <div id="list"></div>
+</main>
+
+<form class="composer" id="composer" autocomplete="off">
+  <div class="suggest" id="suggest" hidden></div>
+  <div class="hint" id="hint" hidden></div>
+  <div class="stamps-row" id="pickRow" role="radiogroup" aria-label="Tienda"></div>
+  <div class="write-row">
+    <input id="qty" class="qty" inputmode="text" placeholder="cant." maxlength="12" aria-label="Cantidad">
+    <input id="name" class="name-in" placeholder="¿Qué hace falta?" maxlength="60" enterkeyhint="done" aria-label="Producto">
+    <button class="add-btn" type="submit">Anotar</button>
+  </div>
+</form>
+
+<div class="toast" id="toast" hidden><span id="toastTxt"></span><button type="button" id="toastUndo">Deshacer</button></div>
+
+<div class="scrim" id="scrim" hidden></div>
+<section class="sheet" id="sheet" hidden aria-modal="true" role="dialog"><div class="sheet-inner" id="sheetInner"></div></section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
