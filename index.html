@@ -21,7 +21,10 @@
   <div class="top-row">
     <div class="brand">
       <h1>Mercar</h1>
-      <p class="sub">la lista del mercado de la casa</p>
+      <button class="list-btn" id="listBtn" type="button" aria-haspopup="dialog" aria-label="Cambiar de lista">
+        <span id="listName">Mi lista</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
+      </button>
     </div>
     <button class="fam-pill" id="famPill" type="button"><span class="dot"></span><span id="famPillTxt">Solo este celular</span></button>
     <button class="icon-btn" id="menuBtn" type="button" aria-label="Menú">
@@ -48,7 +51,12 @@
   <div class="unit-pop" id="unitPop" hidden role="listbox" aria-label="Unidad de medida"></div>
   <div class="suggest" id="suggest" hidden></div>
   <div class="hint" id="hint" hidden></div>
-  <div class="stamps-row" id="pickRow" role="radiogroup" aria-label="Tienda"></div>
+  <div class="stamps-bar">
+    <div class="stamps-row" id="pickRow" role="radiogroup" aria-label="Tienda"></div>
+    <button type="button" class="trash-btn" id="trashBtn" aria-label="Vaciar la lista">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 8l.7 11.2a1.6 1.6 0 0 0 1.6 1.5h3.4a1.6 1.6 0 0 0 1.6-1.5L16 8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M6.5 8h11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M10 8V5.8A1.3 1.3 0 0 1 11.3 4.5h1.4A1.3 1.3 0 0 1 14 5.8V8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M10.5 11v6M13.5 11v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    </button>
+  </div>
   <div class="write-row">
     <input id="qty" class="qty" inputmode="decimal" placeholder="cant." maxlength="8" aria-label="Cantidad">
     <button type="button" class="unit-btn" id="unitBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Unidad de medida"><span id="unitLbl">medida</span><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg></button>

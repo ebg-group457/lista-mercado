@@ -8,16 +8,41 @@ const uid = () => Math.random().toString(36).slice(2, 8) + now().toString(36).sl
 const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} });
+let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{}, lists:null, currentId:null });
 let L = load(LKEY, { view:'todas', theme:'dia', collapsed:{}, lastStore:'cualquiera', filterStore:null, deviceId:uid(), name:'', family:null });
 if (L.view === 'tiendas' || L.view === 'junto') { L.view = 'todas'; }
 function load(k, d){ try { return Object.assign(d, JSON.parse(localStorage.getItem(k)) || {}); } catch { return d; } }
 function saveLocal(){ localStorage.setItem(LKEY, JSON.stringify(L)); }
-function commit(){ prune(); localStorage.setItem(KEY, JSON.stringify(S)); sync?.schedule(); }
+
+/* Varias listas con nombre. Cada una puede tener su propio código de familia.
+   prefs, tiendas visibles y tiendas propias son comunes a todas. */
+function visibleLists(){ return Object.values(S.lists||{}).filter(l => !l.deleted).sort((a,b) => (a.createdAt||0) - (b.createdAt||0)); }
+function cur(){ return (S.lists && S.currentId && S.lists[S.currentId] && !S.lists[S.currentId].deleted) ? S.lists[S.currentId] : visibleLists()[0]; }
+function attachItems(){ const c = cur(); if (c){ S.items = c.items; S.currentId = c.id; L.family = c.family || null; } }
+function persist(){
+  prune();
+  const bag = { ...S }; delete bag.items; // items vive dentro de lists; el alias no se guarda
+  localStorage.setItem(KEY, JSON.stringify(bag));
+}
+function commit(){ persist(); sync?.schedule(); }
+
+function migrateLists(){
+  if (S.lists && cur()){ attachItems(); return false; }
+  const id = uid();
+  const items = (S.items && typeof S.items === 'object') ? S.items : {};
+  S.lists = { [id]: { id, name:'Mi lista', items, family: L.family || null, createdAt: now(), updatedAt: now(), nameAt: now() } };
+  S.currentId = id;
+  delete S.items;
+  attachItems();
+  persist(); saveLocal();
+  return true;
+}
 
 function prune(){ // borra lápidas viejas (45 días)
   const lim = now() - 45*864e5;
-  for (const [id, it] of Object.entries(S.items)) if (it.deleted && it.updatedAt < lim) delete S.items[id];
+  for (const l of Object.values(S.lists || {})){
+    for (const [id, it] of Object.entries(l.items || {})) if (it.deleted && it.updatedAt < lim) delete l.items[id];
+  }
 }
 
 /* ---- fusión: gana el cambio más reciente por ítem ---- */
@@ -194,6 +219,7 @@ function render(){
   listEl.innerHTML = h;
   freshId = null;
   renderStoreHead();
+  paintListBtn();
   // FLIP: los ítems se deslizan a su nuevo puesto
   listEl.querySelectorAll('.item').forEach(el => {
     const t0 = before.get(el.dataset.id); if (t0 == null) return;
@@ -360,7 +386,7 @@ function addFromComposer(){
 /* ================= marcar / deshacer ================= */
 let undoStack = [];
 function snapshot(ids){ return ids.map(id => JSON.parse(JSON.stringify(S.items[id]))); }
-function pushUndo(label, ids){ undoStack.push(snapshot(ids)); if (undoStack.length > 20) undoStack.shift(); toast(label, true); }
+function pushUndo(label, ids, ms){ undoStack.push(snapshot(ids)); if (undoStack.length > 20) undoStack.shift(); toast(label, true, ms||4500); }
 function undo(){
   const snap = undoStack.pop(); if (!snap) return;
   for (const it of snap){ S.items[it.id] = { ...it, updatedAt: now() }; }
@@ -440,9 +466,9 @@ listEl.addEventListener('click', e => {
 
 /* ================= toast ================= */
 let toastT;
-function toast(txt, withUndo=false){
+function toast(txt, withUndo=false, ms=4500){
   $('#toastTxt').textContent = txt; $('#toastUndo').hidden = !withUndo; $('#toast').hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(hideToast, 4500);
+  clearTimeout(toastT); toastT = setTimeout(hideToast, ms);
 }
 function hideToast(){ $('#toast').hidden = true; }
 $('#toastUndo').addEventListener('click', undo);
@@ -494,6 +520,7 @@ function editSheet(id){
 function menuSheet(){
   const fam = L.family ? `Familia: ${L.family.label||'conectada'}` : 'Crear o unirse';
   openSheet(`<h2>Mercar</h2><ul class="menu-list">
+    <li><button data-m="lists">Mis listas <small>${esc(cur().name)}</small></button></li>
     <li><button data-m="fam">Lista familiar en línea <small>${esc(fam)}</small></button></li>
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
     <li><button data-m="share">Mandar la lista por WhatsApp <small>como texto</small></button></li>
@@ -502,7 +529,8 @@ function menuSheet(){
   </ul><p class="small-note">Las insignias de tiendas son dibujos propios con los colores de cada cadena; no son logos oficiales.</p>`, root => {
     root.querySelector('.menu-list').addEventListener('click', e => {
       const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
-      if (m === 'fam') familySheet();
+      if (m === 'lists') listsSheet();
+      else if (m === 'fam') familySheet();
       else if (m === 'stores') storesSheet();
       else if (m === 'share'){ closeSheet(); shareText(); }
       else if (m === 'theme'){ L.theme = L.theme === 'noche' ? 'dia' : 'noche'; saveLocal(); applyTheme(); closeSheet(); }
@@ -550,6 +578,160 @@ function shareText(){
   else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
 }
 
+/* ================= listas guardadas ================= */
+function paintListBtn(){ const el = $('#listName'); if (el) el.textContent = cur()?.name || 'Mi lista'; }
+function countLive(list){ return Object.values(list.items||{}).filter(i => !i.deleted).length; }
+
+function newList(name, { items=null, family=null, nameAt=null }={}){
+  const id = uid();
+  const copied = {};
+  if (items){
+    for (const it of Object.values(items)){
+      if (it.deleted) continue;
+      const nid = uid();
+      copied[nid] = { ...JSON.parse(JSON.stringify(it)), id:nid, createdAt:now(), updatedAt:now() };
+    }
+  }
+  S.lists[id] = { id, name: (name||'Lista nueva').trim().slice(0,40), items: copied, family: family||null, createdAt: now(), updatedAt: now(), nameAt: nameAt==null? now() : nameAt };
+  return id;
+}
+
+async function switchTo(id){
+  const l = S.lists[id]; if (!l || l.deleted) return;
+  if (sync){ sync.stop(); sync = null; }
+  S.currentId = id;
+  attachItems();
+  L.view = 'todas'; L.filterStore = null;
+  famStatus = { relays:0, total:0, members:{} };
+  persist(); saveLocal();
+  renderPick(); render(); paintListBtn(); paintPill();
+  if (cur().family?.code) await startFamily(cur().family.code, cur().family.label);
+}
+
+async function saveAs(name){
+  const n = (name||'').trim(); if (!n) return null;
+  const id = newList(n, { items: cur().items }); // copia local, sin código de familia
+  persist();
+  toast(`Se guardó una copia: «${n}»`);
+  return id;
+}
+
+function renameList(id, name){
+  const n = (name||'').trim().slice(0,40); if (!n) return;
+  const l = S.lists[id]; if (!l) return;
+  l.name = n; l.nameAt = now(); l.updatedAt = now();
+  persist(); paintListBtn();
+  if (id === cur().id) sync?.schedule();
+}
+
+function deleteList(id){
+  const l = S.lists[id]; if (!l) return;
+  const wasCurrent = id === cur().id;
+  if (wasCurrent && sync){ sync.stop(); sync = null; }
+  delete S.lists[id];
+  if (!visibleLists().length){
+    const nid = newList('Mi lista', { items:{} });
+    S.currentId = nid;
+  } else if (wasCurrent){
+    S.currentId = visibleLists()[0].id;
+  }
+  attachItems(); persist(); saveLocal();
+  renderPick(); render(); paintListBtn(); paintPill();
+  if (wasCurrent && cur().family?.code) startFamily(cur().family.code, cur().family.label);
+}
+
+function askName(title, value, onOk, { ok='Guardar', hint='' }={}){
+  openSheet(`<h2>${esc(title)}</h2>${hint?`<p>${hint}</p>`:''}
+    <label for="lnIn">Nombre</label><input class="field" id="lnIn" value="${esc(value||'')}" maxlength="40" placeholder="ej. Lista la casa">
+    <div class="btn-row"><button class="btn" id="lnNo">Cancelar</button><button class="btn primary" id="lnOk">${esc(ok)}</button></div>`, root => {
+    const inp = root.querySelector('#lnIn'); inp.focus(); inp.select();
+    const go = () => { const v = inp.value.trim(); if (!v){ inp.focus(); toast('Escriba un nombre'); return; } onOk(v); };
+    root.querySelector('#lnOk').onclick = go;
+    root.querySelector('#lnNo').onclick = closeSheet;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); go(); } });
+  });
+}
+
+function listsSheet(){
+  const rows = visibleLists().map(l => {
+    const n = countLive(l);
+    const meta = `${n} ${n===1?'producto':'productos'}${l.family?' · en familia':''}${l.id===cur().id?' · esta es':''}`;
+    return `<li class="${l.id===cur().id?'is-cur':''}" data-id="${l.id}">
+      <button type="button" class="list-go" data-act="go"><span class="ln">${esc(l.name)}</span><span class="lm">${meta}</span></button>
+      <button type="button" class="list-ico" data-act="ren" aria-label="Renombrar">${pencilIco()}</button>
+      <button type="button" class="list-ico danger" data-act="del" aria-label="Borrar lista">${miniTrashIco()}</button>
+    </li>`;
+  }).join('');
+  openSheet(`<h2>Mis listas</h2>
+    <p>Cada lista puede compartirse con su propio código de familia. Lo de «siempre compro esto en tal tienda» se recuerda en todas.</p>
+    <ul class="list-rows">${rows}</ul>
+    <div class="btn-row" style="margin-top:16px"><button class="btn full" id="lNew">Lista nueva</button></div>
+    <div class="btn-row"><button class="btn primary full" id="lAs">Guardar como…</button></div>`, root => {
+    root.querySelector('.list-rows').addEventListener('click', e => {
+      const li = e.target.closest('li'); if (!li) return;
+      const id = li.dataset.id, act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'go'){ closeSheet(); switchTo(id); }
+      else if (act === 'ren') askName('Renombrar', S.lists[id].name, n => { renameList(id, n); listsSheet(); });
+      else if (act === 'del') confirmDeleteList(id);
+    });
+    root.querySelector('#lNew').onclick = () => askName('Lista nueva', '', n => { const id = newList(n); persist(); closeSheet(); switchTo(id); }, { ok:'Crear' });
+    root.querySelector('#lAs').onclick = () => askName('Guardar como', cur().name + ' (copia)', n => { saveAs(n); listsSheet(); }, { ok:'Guardar copia', hint:`Se copia «${esc(cur().name)}» con otro nombre. La copia queda solo en este celular, hasta que la comparta.` });
+  });
+}
+
+function confirmDeleteList(id){
+  const l = S.lists[id]; if (!l) return;
+  const n = countLive(l);
+  const last = visibleLists().length === 1;
+  openSheet(`<h2>¿Borrar «${esc(l.name)}»?</h2>
+    <p>Se quita de este celular${n?` (${n} ${n===1?'producto':'productos'})`:''}. Esto no se puede deshacer.${l.family?' Si está compartida, los demás seguirán viendo su copia.':''}${last?' Como es la única, se creará una «Mi lista» vacía.':''}</p>
+    <div class="btn-row"><button class="btn" id="dNo">Cancelar</button><button class="btn danger" id="dYes">Borrar lista</button></div>`, root => {
+    root.querySelector('#dNo').onclick = () => listsSheet();
+    root.querySelector('#dYes').onclick = () => { deleteList(id); closeSheet(); toast(`Se borró «${l.name}»`); };
+  });
+}
+
+function pencilIco(){ return `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 20l3.2-.7 L19 7.5 16.5 5 4.7 16.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.8 6.2l2.6 2.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`; }
+function miniTrashIco(){ return `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 8l.7 11.2a1.6 1.6 0 0 0 1.6 1.5h3.4a1.6 1.6 0 0 0 1.6-1.5L16 8M6.5 8h11M10 8V5.8A1.3 1.3 0 0 1 11.3 4.5h1.4A1.3 1.3 0 0 1 14 5.8V8M10.5 11v6M13.5 11v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`; }
+
+$('#listBtn').addEventListener('click', listsSheet);
+
+/* ================= vaciar lista ================= */
+function emptyList({ store=null }={}){
+  const ids = live().filter(i => !store || i.store === store).map(i => i.id);
+  if (!ids.length){ toast(store ? 'En esta tienda no hay nada' : 'La lista ya está vacía'); return; }
+  const label = store ? `Se vació ${storeById(store).name}` : `Se vació «${cur().name}»`;
+  pushUndo(label, ids, 8000);
+  ids.forEach(id => { S.items[id].deleted = true; S.items[id].updatedAt = now(); });
+  commit(); render(); buzz(12);
+}
+
+function trashSheet(){
+  const st = filteredStore();
+  const n = live().length;
+  if (!n){ toast('La lista ya está vacía'); return; }
+  if (st){
+    const nSt = live().filter(i => i.store === st.id).length;
+    openSheet(`<h2>Vaciar</h2>
+      <p>Está viendo solo <b>${esc(st.name)}</b>. ¿Qué quiere quitar? Después puede deshacerlo unos segundos.</p>
+      <div class="btn-row"><button class="btn danger full" id="tStore">Solo ${esc(st.name)} (${nSt})</button></div>
+      <div class="btn-row"><button class="btn danger full" id="tAll">Toda «${esc(cur().name)}» (${n})</button></div>
+      <div class="btn-row"><button class="btn full" id="tNo">Cancelar</button></div>`, root => {
+      root.querySelector('#tStore').onclick = () => { closeSheet(); emptyList({ store: st.id }); };
+      root.querySelector('#tAll').onclick = () => { closeSheet(); emptyList(); };
+      root.querySelector('#tNo').onclick = closeSheet;
+    });
+  } else {
+    openSheet(`<h2>¿Vaciar «${esc(cur().name)}»?</h2>
+      <p>Se quitan los ${n} ${n===1?'producto':'productos'}, también los tachados, para empezar de cero. Puede deshacerlo unos segundos.</p>
+      <div class="btn-row"><button class="btn" id="tNo">Cancelar</button><button class="btn danger" id="tAll">Vaciar lista</button></div>`, root => {
+      root.querySelector('#tNo').onclick = closeSheet;
+      root.querySelector('#tAll').onclick = () => { closeSheet(); emptyList(); };
+    });
+  }
+}
+$('#trashBtn').addEventListener('click', trashSheet);
+
 /* ================= familia ================= */
 let sync = null, famStatus = { relays:0, total:0, members:{} };
 function newCode(){
@@ -559,20 +741,46 @@ function newCode(){
 }
 const famLink = code => location.origin + location.pathname + '#familia=' + code;
 
-async function startFamily(code, label){
+function syncState(){
+  const c = cur();
+  return {
+    items: c.items,
+    storeCfg: S.storeCfg,
+    customStores: S.customStores,
+    prefs: S.prefs,
+    listMeta: { name: c.name, updatedAt: c.nameAt || c.updatedAt },
+  };
+}
+function applyRemote(remote){
+  let changed = mergeInto(S, remote);
+  const meta = remote?.listMeta;
+  if (meta?.name && (meta.updatedAt||0) > (cur().nameAt||0)){
+    cur().name = meta.name; cur().nameAt = meta.updatedAt; changed = true; paintListBtn();
+  }
+  if (changed){ persist(); render(); renderPick(); sync?.schedule(); }
+  return changed;
+}
+async function startFamily(code, label, { joining=false }={}){
   sync?.stop();
-  L.family = { code: normalizeCode(code), label: label || L.family?.label || 'Familia' }; saveLocal();
+  const fam = { code: normalizeCode(code), label: label || cur().family?.label || L.family?.label || 'Familia' };
+  cur().family = fam; L.family = fam; cur().updatedAt = now();
+  if (joining) cur().nameAt = 0; // el nombre de quien ya tenía la lista gana
+  persist(); saveLocal();
   sync = new FamilySync({
-    code: L.family.code, deviceId: L.deviceId, deviceName: L.name || 'Alguien',
-    getState: () => S,
-    onRemote: remote => { if (mergeInto(S, remote)){ localStorage.setItem(KEY, JSON.stringify(S)); render(); renderPick(); sync.schedule(); } },
+    code: fam.code, deviceId: L.deviceId, deviceName: L.name || 'Alguien',
+    getState: syncState,
+    onRemote: applyRemote,
     onStatus: st => { famStatus = st; paintPill(); if (!$('#sheet').hidden && $('#famLive')) paintFamLive(); },
   });
   await sync.start();
   sync.schedule();
-  paintPill();
+  paintPill(); paintListBtn();
 }
-function leaveFamily(){ sync?.stop(); sync = null; L.family = null; saveLocal(); paintPill(); }
+function leaveFamily(){
+  sync?.stop(); sync = null;
+  cur().family = null; L.family = null; cur().updatedAt = now();
+  persist(); saveLocal(); paintPill(); paintListBtn();
+}
 
 function paintPill(){
   const p = $('#famPill');
@@ -602,21 +810,21 @@ function familySheet(){
       <div class="btn-row"><button class="btn primary full" id="fNew">Crear lista familiar</button></div>
       <label for="fCode" style="margin-top:22px">¿Ya le pasaron un código?</label><input class="field" id="fCode" placeholder="guayaba-tinto-arepa-1234" autocapitalize="off">
       <div class="btn-row"><button class="btn full" id="fJoin">Unirme</button></div>
-      <p class="small-note">Lo que ya tenga en esta lista se suma a la de la familia.</p>`, root => {
+      <p class="small-note">El código queda ligado a <b>«${esc(cur().name)}»</b>. Las otras listas se comparten por separado. Lo que ya tenga en esta se suma a la de la familia.</p>`, root => {
       const nm = () => { const v = root.querySelector('#fName').value.trim(); if (!v){ root.querySelector('#fName').focus(); toast('Escriba su nombre primero'); return null; } L.name = v; saveLocal(); return v; };
       root.querySelector('#fNew').onclick = async () => { if (!nm()) return; const c = newCode(); await startFamily(c, 'Familia'); familySheet(); };
-      root.querySelector('#fJoin').onclick = async () => { if (!nm()) return; const c = normalizeCode(root.querySelector('#fCode').value); if (c.split('-').length < 3){ toast('Ese código no parece completo'); return; } await startFamily(c, 'Familia'); familySheet(); };
+      root.querySelector('#fJoin').onclick = async () => { if (!nm()) return; const c = normalizeCode(root.querySelector('#fCode').value); if (c.split('-').length < 3){ toast('Ese código no parece completo'); return; } await startFamily(c, 'Familia', { joining:true }); familySheet(); };
     });
   } else {
     openSheet(`<h2>Lista familiar</h2>
-      <div class="code-card"><div class="code">${esc(L.family.code)}</div><small>Código de la familia · quien lo tenga puede ver y editar la lista</small></div>
+      <div class="code-card"><div class="code">${esc(L.family.code)}</div><small>Código de «${esc(cur().name)}» · quien lo tenga entra a esta lista, no a las otras</small></div>
       <div class="btn-row"><button class="btn primary" id="fShare">Invitar por WhatsApp</button><button class="btn" id="fCopy">Copiar</button></div>
       <div id="famLive" style="margin-top:14px"></div>
       <label for="fName2">Su nombre en la lista</label><input class="field" id="fName2" value="${esc(L.name)}" maxlength="16">
       <div class="btn-row"><button class="btn danger full" id="fLeave">Salir de la familia (la lista queda en este celular)</button></div>`, root => {
       paintFamLive();
       const link = famLink(L.family.code);
-      const msg = `Únase a nuestra lista del mercado en Mercar: ${link}\n(código: ${L.family.code})`;
+      const msg = `Únase a «${cur().name}» en Mercar: ${link}\n(código: ${L.family.code})`;
       root.querySelector('#fShare').onclick = () => { if (navigator.share) navigator.share({ text: msg }).catch(()=>{}); else window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
       root.querySelector('#fCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Enlace copiado'); } catch { toast(link); } };
       root.querySelector('#fName2').onchange = e => { L.name = e.target.value.trim() || L.name; saveLocal(); if (sync){ sync.deviceName = L.name; sync.schedule(); } };
@@ -632,27 +840,40 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   if (v === 'todas') goTodas();
   else goTienda(L.filterStore || pick || L.lastStore || 'cualquiera');
 }));
-window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} }); render(); } });
+window.addEventListener('storage', e => { if (e.key === KEY){ S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, prefs:{} }); migrateLists(); render(); renderPick(); paintListBtn(); } });
 window.addEventListener('online', paintPill); window.addEventListener('offline', paintPill);
 
-applyTheme(); renderPick(); render(); paintPill(); saveLocal();
+migrateLists();
+applyTheme(); renderPick(); render(); paintListBtn(); paintPill(); saveLocal();
 
 // enlace de invitación: #familia=codigo
 const hm = location.hash.match(/familia=([a-z0-9-]+)/i);
 if (hm){
   history.replaceState(null, '', location.pathname);
   const code = normalizeCode(hm[1]);
-  if (!L.family || L.family.code !== code){
-    openSheet(`<h2>Lo invitaron a una lista</h2><p>Código <b>${esc(code)}</b>. Al unirse, verá y editará la lista de la familia.</p>
+  const already = visibleLists().find(l => l.family?.code === code);
+  if (already && already.id === cur().id){ /* ya está en esa */ }
+  else {
+    openSheet(`<h2>Lo invitaron a una lista</h2><p>Código <b>${esc(code)}</b>. Al unirse, verá y editará esa lista de la familia.</p>
       <label for="jName">¿Cómo le decimos a usted?</label><input class="field" id="jName" value="${esc(L.name)}" placeholder="ej. Mamá" maxlength="16">
       <div class="btn-row"><button class="btn" id="jNo">Ahora no</button><button class="btn primary" id="jYes">Unirme</button></div>`, root => {
       root.querySelector('#jNo').onclick = closeSheet;
-      root.querySelector('#jYes').onclick = async () => { const v = root.querySelector('#jName').value.trim(); if (!v){ toast('Escriba su nombre'); return; } L.name = v; saveLocal(); await startFamily(code); familySheet(); };
+      root.querySelector('#jYes').onclick = async () => {
+        const v = root.querySelector('#jName').value.trim(); if (!v){ toast('Escriba su nombre'); return; }
+        L.name = v; saveLocal();
+        const found = visibleLists().find(l => l.family?.code === code);
+        if (found) await switchTo(found.id);
+        else if (cur().family && cur().family.code !== code){
+          const id = newList('Lista familiar', { items:{}, nameAt:0 });
+          await switchTo(id);
+        }
+        await startFamily(code, 'Familia', { joining:true }); familySheet();
+      };
     });
   }
-} else if (L.family) startFamily(L.family.code, L.family.label);
+} else if (cur()?.family?.code) startFamily(cur().family.code, cur().family.label);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { get S(){ return S; }, get L(){ return L; }, render, startFamily };
+window.__mercar = { get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
