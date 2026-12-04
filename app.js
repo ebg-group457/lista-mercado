@@ -611,7 +611,7 @@ function menuSheet(){
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
     <li><button data-m="order">Ordenar tiendas <small>la que más usa, primero</small></button></li>
     <li><button data-m="share">Compartir la lista <small>toda o por tienda</small></button></li>
-    ${isStandalone() ? '' : '<li><button data-m="install">Instalar en la pantalla de inicio <small>como app, sin navegador</small></button></li>'}
+    <li><button data-m="install">Instalar en la pantalla de inicio <small>${isStandalone() ? 'volver a instalar, por si cambió el ícono' : 'como app, sin navegador'}</small></button></li>
     <li><button data-m="theme">Modo ${L.theme==='noche'?'día':'noche'}</button></li>
     <li><button data-m="clear">Limpiar</button></li>
   </ul><p class="small-note">Las insignias de tiendas son dibujos propios con los colores de cada cadena; no son logos oficiales.</p>`, root => {
@@ -1163,17 +1163,27 @@ window.addEventListener('appinstalled', () => { installEvt = null; hideInstallHi
 const ICO_SHARE = `<svg class="how-ico" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-4 4 4M6.5 10.5H6A1.5 1.5 0 0 0 4.5 12v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 18 10.5h-.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICO_DOTS = `<svg class="how-ico" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`;
 function howSheet(kind){
+  const reinstall = isStandalone();
+  const link = location.origin + location.pathname;
   const steps = kind === 'ios' ? [
-    `Abra Mercar en <b>Safari</b>. Desde Chrome o desde un enlace dentro de WhatsApp no sale la opción.`,
+    ...(reinstall
+      ? [`Quite el ícono de Mercar de la pantalla de inicio y abra este enlace en <b>Safari</b> (no desde la app): <b>${link}</b>.`]
+      : [`Abra Mercar en <b>Safari</b>. Desde Chrome o desde un enlace dentro de WhatsApp no sale la opción.`]),
     `Toque <b>Compartir</b> ${ICO_SHARE} (el cuadrito con la flecha hacia arriba; abajo en el iPhone, arriba en el iPad).`,
     `Baje en la lista y toque <b>«Agregar a pantalla de inicio»</b>.`,
     `Toque <b>«Agregar»</b>. El ícono de Mercar queda con sus otras apps y abre sin barra del navegador.`
   ] : [
+    ...(reinstall
+      ? [`Quite el ícono de Mercar de la pantalla de inicio y abra este enlace en <b>Chrome</b> (no desde la app): <b>${link}</b>.`]
+      : []),
     `Toque el menú de Chrome ${ICO_DOTS} (los tres puntos, arriba a la derecha).`,
     `Toque <b>«Instalar app»</b> o <b>«Agregar a la pantalla principal»</b>.`,
     `Confirme con <b>«Instalar»</b>. El ícono de Mercar queda con sus otras apps y abre sin barra del navegador.`
   ];
-  openSheet(`<h2>Mercar en su pantalla de inicio</h2><p>${kind === 'ios' ? 'En iPhone y iPad se hace a mano, una sola vez:' : 'Si el celular no mostró el aviso solo, se hace desde el menú del navegador:'}</p>
+  const lead = reinstall
+    ? 'Para ver el ícono nuevo, vuelva a instalarla así:'
+    : (kind === 'ios' ? 'En iPhone y iPad se hace a mano, una sola vez:' : 'Si el celular no mostró el aviso solo, se hace desde el menú del navegador:');
+  openSheet(`<h2>Mercar en su pantalla de inicio</h2><p>${lead}</p>
     <ol class="how">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
     <p class="small-note">${kind === 'ios' ? 'Tiene que ser desde Safari.' : 'Funciona en Chrome y Edge de Android. En Safari de iPhone use los pasos de iPhone.'} La lista y la familia siguen igual, y también abre sin señal.</p>
     <div class="btn-row"><button class="btn primary full" id="howOk" type="button">Entendido</button></div>`, root => { root.querySelector('#howOk').onclick = closeSheet; });
