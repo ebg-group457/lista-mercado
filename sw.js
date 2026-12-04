@@ -1,4 +1,4 @@
-const C = 'mercar-v8';
+const C = 'mercar-v9';
 const SHELL = ['./','index.html','styles.css','app.js','data.js','sync.js','config.js','vendor/nostr-lite.js','manifest.json','icons/icon.svg','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache:'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== 'mercar-fonts').map(k => caches.delete(k)))).then(() => self.clients.claim())));
