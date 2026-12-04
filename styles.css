@@ -311,3 +311,14 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .sh-chip[aria-checked="true"]{border-color:var(--kraft-ink); box-shadow:0 0 0 2px var(--kraft-ink) inset; background:var(--paper-2)}
 .sh-opt{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:14px; font-weight:700; font-size:15px; min-height:44px}
 .share-prev{margin:0 0 4px; max-height:30dvh; overflow:auto; white-space:pre-wrap; word-break:break-word; background:var(--cream); border:2px dashed var(--kraft-dk); border-radius:12px; padding:10px 12px; font-family:var(--hand); font-size:18px; line-height:1.35; color:#233574}
+
+/* ---------- instalar en la pantalla de inicio ---------- */
+.how{list-style:none; counter-reset:paso; margin:10px 0 0; padding:0}
+.how li{counter-increment:paso; display:flex; gap:12px; align-items:flex-start; padding:11px 0; border-bottom:1px dashed var(--line)}
+.how li::before{content:counter(paso); flex:none; width:34px; height:34px; border:2px solid var(--terra); border-radius:50%; display:grid; place-items:center; font-family:var(--hand); font-weight:700; font-size:21px; color:var(--terra); line-height:1; padding-top:2px}
+.how li span{font-size:15.5px; line-height:1.45; color:var(--ink); padding-top:4px}
+.how .how-ico{display:inline-block; vertical-align:-7px; margin:0 2px; padding:3px; border:1.5px solid var(--kraft-ink); border-radius:8px; background:var(--cream); color:var(--kraft-ink); box-sizing:content-box}
+.install-hint{position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 150px); z-index:5; max-width:536px; margin:0 auto; display:flex; align-items:center; gap:8px; background:var(--kraft) var(--grain); color:var(--kraft-ink); border:2px solid var(--kraft-ink); border-radius:12px; padding:8px 6px 8px 12px; font-size:13.5px; font-weight:700; line-height:1.3; box-shadow:0 6px 16px rgba(60,40,20,.28); animation:toastIn .25s ease-out}
+.install-hint span{flex:1}
+.install-hint .ih-go{flex:none; height:38px; padding:0 12px; border:2px solid var(--verde-dk); border-radius:10px; background:var(--verde); color:#FFF6E3; font-weight:800; font-size:13.5px}
+.install-hint .ih-x{flex:none; width:36px; height:38px; border:0; background:transparent; color:var(--kraft-ink); font-size:26px; line-height:1}

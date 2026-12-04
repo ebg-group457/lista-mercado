@@ -610,6 +610,7 @@ function menuSheet(){
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
     <li><button data-m="order">Ordenar tiendas <small>la que más usa, primero</small></button></li>
     <li><button data-m="share">Compartir la lista <small>toda o por tienda</small></button></li>
+    ${isStandalone() ? '' : '<li><button data-m="install">Instalar en la pantalla de inicio <small>como app, sin navegador</small></button></li>'}
     <li><button data-m="theme">Modo ${L.theme==='noche'?'día':'noche'}</button></li>
     <li><button data-m="clear">Limpiar</button></li>
   </ul><p class="small-note">Las insignias de tiendas son dibujos propios con los colores de cada cadena; no son logos oficiales.</p>`, root => {
@@ -620,6 +621,7 @@ function menuSheet(){
       else if (m === 'stores') storesSheet();
       else if (m === 'order') orderSheet();
       else if (m === 'share') shareSheet();
+      else if (m === 'install') installFlow();
       else if (m === 'theme'){ L.theme = L.theme === 'noche' ? 'dia' : 'noche'; saveLocal(); applyTheme(); closeSheet(); }
       else if (m === 'clear'){ closeSheet(); clearDone(); }
     });
@@ -1149,7 +1151,63 @@ if (hm){
   }
 } else if (cur()?.family?.code) startFamily(cur().family.code, cur().family.label);
 
+/* ================= instalar en la pantalla de inicio ================= */
+function isStandalone(){
+  return !!(navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: minimal-ui)').matches || (document.referrer||'').startsWith('android-app://'));
+}
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+window.addEventListener('appinstalled', () => { installEvt = null; hideInstallHint(); closeSheet(); toast('Mercar quedó en su pantalla de inicio'); });
+const ICO_SHARE = `<svg class="how-ico" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-4 4 4M6.5 10.5H6A1.5 1.5 0 0 0 4.5 12v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 18 10.5h-.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICO_DOTS = `<svg class="how-ico" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`;
+function howSheet(kind){
+  const steps = kind === 'ios' ? [
+    `Abra Mercar en <b>Safari</b>. Desde Chrome o desde un enlace dentro de WhatsApp no sale la opción.`,
+    `Toque <b>Compartir</b> ${ICO_SHARE} (el cuadrito con la flecha hacia arriba; abajo en el iPhone, arriba en el iPad).`,
+    `Baje en la lista y toque <b>«Agregar a pantalla de inicio»</b>.`,
+    `Toque <b>«Agregar»</b>. El ícono de Mercar queda con sus otras apps y abre sin barra del navegador.`
+  ] : [
+    `Toque el menú de Chrome ${ICO_DOTS} (los tres puntos, arriba a la derecha).`,
+    `Toque <b>«Instalar app»</b> o <b>«Agregar a la pantalla principal»</b>.`,
+    `Confirme con <b>«Instalar»</b>. El ícono de Mercar queda con sus otras apps y abre sin barra del navegador.`
+  ];
+  openSheet(`<h2>Mercar en su pantalla de inicio</h2><p>${kind === 'ios' ? 'En iPhone y iPad se hace a mano, una sola vez:' : 'Si el celular no mostró el aviso solo, se hace desde el menú del navegador:'}</p>
+    <ol class="how">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+    <p class="small-note">${kind === 'ios' ? 'Tiene que ser desde Safari.' : 'Funciona en Chrome y Edge de Android. En Safari de iPhone use los pasos de iPhone.'} La lista y la familia siguen igual, y también abre sin señal.</p>
+    <div class="btn-row"><button class="btn primary full" id="howOk" type="button">Entendido</button></div>`, root => { root.querySelector('#howOk').onclick = closeSheet; });
+}
+async function installFlow(){
+  hideInstallHint(true);
+  if (installEvt){
+    const ev = installEvt; closeSheet();
+    try {
+      await ev.prompt();
+      const { outcome } = await ev.userChoice;
+      installEvt = null;
+      toast(outcome === 'accepted' ? 'Instalando Mercar…' : 'Cuando quiera, la opción sigue en el menú');
+    } catch { howSheet('android'); }
+  } else howSheet(isIOS() ? 'ios' : 'android');
+}
+/* aviso pequeño, una sola vez, a partir de la segunda vez que se abre en el navegador */
+function hideInstallHint(mark){ const el = document.getElementById('installHint'); if (el) el.remove(); if (mark){ L.installHint = 'cerrado'; saveLocal(); } }
+function maybeInstallHint(){
+  L.visits = (L.visits || 0) + 1; saveLocal();
+  if (isStandalone() || L.installHint || L.visits < 2) return;
+  setTimeout(() => {
+    if (isStandalone() || L.installHint || !$('#sheet').hidden || !(installEvt || isIOS())) return;
+    L.installHint = 'visto'; saveLocal();
+    const el = document.createElement('div'); el.id = 'installHint'; el.className = 'install-hint'; el.setAttribute('role', 'note');
+    el.innerHTML = `<span>Mercar se instala como app: sin barra del navegador, directo desde su pantalla de inicio.</span><button type="button" class="ih-go">Instalar</button><button type="button" class="ih-x" aria-label="Cerrar aviso">×</button>`;
+    document.body.appendChild(el);
+    el.querySelector('.ih-x').onclick = () => hideInstallHint(true);
+    el.querySelector('.ih-go').onclick = () => installFlow();
+    setTimeout(() => { if (document.getElementById('installHint') === el) hideInstallHint(true); }, 20000);
+  }, 3500);
+}
+maybeInstallHint();
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
