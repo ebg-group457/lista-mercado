@@ -6,6 +6,7 @@ const KEY = 'mercar.v1', LKEY = 'mercar.local.v1';
 const now = () => Date.now();
 const uid = () => Math.random().toString(36).slice(2, 8) + now().toString(36).slice(-4);
 const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+const AZ = new Intl.Collator('es-CO', { sensitivity:'base', numeric:true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 let S = load(KEY, { items:{}, storeCfg:{}, customStores:{}, customUnits:{}, sectionPrefs:{}, prefs:{}, lists:null, currentId:null });
@@ -97,7 +98,9 @@ function stamp(st, cls=''){
    la usan siguen mostrando su texto. Se sincronizan con la familia dentro del mismo estado (clave nueva). */
 const customDef = c => ({ id:c.id, short:c.name, plural:c.plural || c.name, label:c.name, alias:[c.name, c.plural].filter(w => /^[a-záéíóúüñ]+$/i.test(w||'')).join(' '), custom:true });
 const customUnits = () => Object.values(S.customUnits || {}).filter(c => !c.deleted).sort((a,b) => (a.createdAt||0) - (b.createdAt||0) || a.name.localeCompare(b.name)).map(customDef);
-const allUnits = () => [...UNITS, ...customUnits()];
+// «Sin unidad» siempre primera; el resto A-Z por lo que se ve en la cuadrícula (propias incluidas)
+const allUnits = () => [UNITS[0], ...[...UNITS.slice(1), ...customUnits()].sort((a, b) => AZ.compare(a.short, b.short))];
+const unitsByLabel = () => [UNITS[0], ...[...UNITS.slice(1), ...customUnits()].sort((a, b) => AZ.compare(a.label, b.label))]; // para el desplegable de editar
 let UNIT_ALIAS = {};
 function rebuildUnits(){
   UNIT_ALIAS = {};
@@ -167,12 +170,13 @@ const live = () => Object.values(S.items).filter(i => !i.deleted);
 /* Secciones del supermercado: el ítem guarda su sección (it.section) y viaja con él; si no la trae
    (ítems de versiones viejas) se calcula al mostrar. La elección del usuario se recuerda por nombre (S.sectionPrefs). */
 const SEC_BY_ID = Object.fromEntries(SECTIONS.map(x => [x.id, x]));
+const SECTIONS_AZ = [...SECTIONS.filter(x => x.id !== 'otros').sort((a, b) => AZ.compare(a.name, b.name)), SEC_BY_ID.otros]; // A-Z, «Otros» al final
 function sectionFor(name){ const p = S.sectionPrefs[norm(name)]; return (p && SEC_BY_ID[p.section]) ? p.section : classify(name); }
 const sectionOf = it => (it.section && SEC_BY_ID[it.section]) ? it.section : sectionFor(it.name);
 function secGroups(items){
   const m = new Map();
   for (const it of items){ const id = sectionOf(it); if (!m.has(id)) m.set(id, []); m.get(id).push(it); }
-  return SECTIONS.filter(x => m.has(x.id)).map(x => ({ sec:x, items:m.get(x.id).sort(byName) }));
+  return SECTIONS_AZ.filter(x => m.has(x.id)).map(x => ({ sec:x, items:m.get(x.id).sort(byName) }));
 }
 // Orden alfabético al mostrar (es-CO, sin mayúsculas ni tildes; la ñ cuenta como letra aparte). No toca lo guardado.
 const COLLATOR = new Intl.Collator('es-CO', { sensitivity:'base', numeric:true });
@@ -315,10 +319,7 @@ const squash = s => norm(s).replace(/[^a-z0-9ñ]/g, '');
 function unitHay(u){ return squash([u.id, u.short, u.plural, u.label, u.alias, u.buscar, u.id ? '' : 'sin unidad ninguna'].filter(Boolean).join(' ')); }
 function unitMatches(q){
   const k = squash(q); if (!k) return allUnits();
-  const hits = allUnits().filter(u => unitHay(u).includes(k));
-  // primero las que empiezan por lo escrito
-  const starts = u => [u.short, u.plural, u.label, u.buscar].filter(Boolean).some(t => squash(t).startsWith(k) || norm(t).split(/[\s\/-]+/).some(w => squash(w).startsWith(k)));
-  return hits.sort((a, b) => starts(b) - starts(a));
+  return allUnits().filter(u => unitHay(u).includes(k)); // ya sale A-Z
 }
 function renderUnitPop(){
   const list = unitMatches($('#unitQ').value);
@@ -572,9 +573,9 @@ function editSheet(id){
   openSheet(`<h2>Editar</h2>
     <label for="eName">Producto</label><input class="field" id="eName" value="${esc(it.name)}" maxlength="60">
     <label>Cantidad</label><div class="e-qtyrow"><input class="field" id="eQty" value="${esc(parsed.qty)}" placeholder="ej. 2" maxlength="8" inputmode="decimal">
-      <select class="field" id="eUnit" aria-label="Unidad">${[...allUnits(), ...(eUnit && !allUnits().some(u => u.id===eUnit) ? [unitById(eUnit)] : [])].map(u => `<option value="${esc(u.id)}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
+      <select class="field" id="eUnit" aria-label="Unidad">${[...unitsByLabel(), ...(eUnit && !allUnits().some(u => u.id===eUnit) ? [unitById(eUnit)] : [])].map(u => `<option value="${esc(u.id)}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
     <label>Comprar en</label><div class="grid-stamps" id="eStores">${visibleStores().map(s => `<button type="button" class="pick" role="radio" aria-checked="${s.id===st}" data-store="${s.id}">${stamp(s,'lg')}</button>`).join('')}</div>
-    <label for="eSec">Sección del supermercado</label><select class="field" id="eSec" aria-label="Sección">${SECTIONS.map(x => `<option value="${x.id}" ${x.id===curSec?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+    <label for="eSec">Sección del supermercado</label><select class="field" id="eSec" aria-label="Sección">${SECTIONS_AZ.map(x => `<option value="${x.id}" ${x.id===curSec?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
     root.querySelector('#eStores').addEventListener('click', e => {
       const b = e.target.closest('.pick'); if (!b) return; st = b.dataset.store;
@@ -696,7 +697,7 @@ function unitClash(name, plural, exceptId){
 function usesOf(id){ return Object.values(S.lists || {}).reduce((n, l) => n + Object.values(l.items || {}).filter(i => !i.deleted && i.unit === id).length, 0); }
 function unitSheet(editId=null, prefill=''){
   const ed = editId ? S.customUnits[editId] : null;
-  const mine = Object.values(S.customUnits).filter(c => !c.deleted);
+  const mine = Object.values(S.customUnits).filter(c => !c.deleted).sort((a, b) => AZ.compare(a.name, b.name));
   openSheet(`<h2>${ed?'Editar medida':'Crear medida'}</h2><p>${ed?'Cambie cómo se escribe y el producto lo muestra de una vez.':'Para algo que se compra por una medida que no está: bulto, arroba, canasta…'}</p>
     <label for="umName">Nombre de la medida (en singular)</label><input class="field" id="umName" placeholder="ej. bulto" maxlength="16" autocomplete="off" autocapitalize="off" value="${esc(ed?ed.name:prefill)}">
     <label for="umPl">Plural <span style="text-transform:none;letter-spacing:0;font-weight:600">(solo si no sale bien solito)</span></label><input class="field" id="umPl" maxlength="18" autocomplete="off" autocapitalize="off" value="${esc(ed && ed.plural !== guessPlural(ed.name) ? ed.plural : '')}">
@@ -1210,4 +1211,4 @@ maybeInstallHint();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };

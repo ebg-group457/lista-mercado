@@ -79,16 +79,16 @@ input{font:inherit}
 .tick .box{fill:none; stroke:currentColor; stroke-width:2; opacity:.7}
 .tick .chk{fill:none; stroke:var(--verde); stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:30; stroke-dashoffset:30; transition:stroke-dashoffset .28s ease-out}
 .item.is-done .tick .chk, .item.striking .tick .chk{stroke-dashoffset:0}
-.txt{flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; padding-left:8px; cursor:pointer}
-.nm{position:relative; font-family:var(--hand); font-size:23px; line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; padding:4px 2px; color:var(--ink)}
+.txt{flex:1; min-width:0; display:flex; align-items:baseline; gap:6px; padding-left:6px; cursor:pointer}
+.nm{position:relative; font-family:var(--hand); font-size:21px; line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; padding:4px 2px; color:var(--ink)}
 .nm .strike{position:absolute; left:-3px; top:50%; width:calc(100% + 6px); height:14px; margin-top:-5px; pointer-events:none; overflow:visible}
 .nm .strike path{fill:none; stroke:var(--ink); stroke-width:2.6; stroke-linecap:round; stroke-dasharray:1; stroke-dashoffset:1; opacity:0}
 .item.striking .nm .strike path{transition:stroke-dashoffset .42s cubic-bezier(.6,.1,.3,1); stroke-dashoffset:0; opacity:1}
 .item.is-done .nm .strike path{stroke-dashoffset:0; opacity:1}
 .item.is-done .nm{color:var(--ink-done)}
 .item.is-done .nm .strike path{stroke:var(--ink-done)}
-.qtyb{font-family:var(--hand); font-weight:700; font-size:17px; color:var(--terra); white-space:nowrap; flex:none}
-.who{font-size:11.5px; font-weight:700; color:var(--ink-soft); white-space:nowrap; opacity:.8; flex:none}
+.qtyb{font-family:var(--hand); font-weight:700; font-size:16px; color:var(--terra); white-space:nowrap; flex:none}
+.who{font-size:11px; font-weight:700; color:var(--ink-soft); white-space:nowrap; opacity:.8; flex:none}
 .item.is-done .qtyb,.item.is-done .who{opacity:.5}
 .item.is-done .stamp{filter:grayscale(.85); opacity:.55}
 .item.pop .row{animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
@@ -284,7 +284,7 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 
 /* ---------- secciones del supermercado (títulos escritos sobre el renglón) ---------- */
 .subsec{height:var(--row); display:flex; align-items:flex-end; padding:0 14px 9px 58px; list-style:none; pointer-events:none}
-.subsec span{font-family:var(--ui); font-weight:800; font-size:12px; letter-spacing:.09em; text-transform:uppercase; color:var(--terra-dk); background:var(--paper); padding:1px 8px 1px 6px; border-left:3px solid var(--terra); line-height:1.25}
+.subsec span{font-family:var(--ui); font-weight:800; font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--terra-dk); background:var(--paper); padding:1px 8px 1px 6px; border-left:3px solid var(--terra); line-height:1.25}
 .sec-h .share-here{border:1.5px solid var(--kraft-dk); background:transparent; border-radius:999px; width:34px; height:34px; display:grid; place-items:center; color:var(--ink-soft); flex:none}
 .sec-h .share-here:active{background:var(--paper-2)}
 @media (max-width:350px){ .sec-h .count{display:none} }
@@ -322,3 +322,11 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .install-hint span{flex:1}
 .install-hint .ih-go{flex:none; height:38px; padding:0 12px; border:2px solid var(--verde-dk); border-radius:10px; background:var(--verde); color:#FFF6E3; font-weight:800; font-size:13.5px}
 .install-hint .ih-x{flex:none; width:36px; height:38px; border:0; background:transparent; color:var(--kraft-ink); font-size:26px; line-height:1}
+
+/* ---------- v8: letra una medida más pequeña en los renglones de producto ---------- */
+.item .stamp{height:24px; min-width:0; padding:0 7px; font-size:12px}
+.item .stamp.s-d1,.item .stamp.s-ara{font-size:13px}
+.item .stamp.s-plaza,.item .stamp.s-barrio{font-size:14px}
+.item .stamp-btn{padding:4px 2px!important; flex:none}
+.sec-h .sec-name{font-size:19px}
+.sec-h .count{font-size:16px}
