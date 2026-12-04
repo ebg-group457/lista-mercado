@@ -330,3 +330,19 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .item .stamp-btn{padding:4px 2px!important; flex:none}
 .sec-h .sec-name{font-size:19px}
 .sec-h .count{font-size:16px}
+
+/* ---------- v11: listas base y «Ahora» ---------- */
+.item .send{position:absolute; inset:0; background:var(--kraft) var(--grain); color:var(--kraft-ink); display:flex; align-items:center; padding-left:16px; opacity:0}
+.item.swiping[data-dir="r"] .bin{opacity:0}
+.item.swiping[data-dir="r"] .send{opacity:1}
+.send-tag{display:inline-flex; align-items:center; gap:7px; font-weight:800; font-size:13px; letter-spacing:.06em; border:2px dashed var(--kraft-ink); border-radius:8px; padding:6px 10px; transform:rotate(-2deg); background:color-mix(in srgb, var(--cream) 45%, transparent); transition:transform .15s, background .15s}
+.item.armed .send-tag{background:var(--cream); border-style:solid; transform:rotate(-2deg) scale(1.07)}
+.item.sent .row{animation:sent .9s ease-out}
+@keyframes sent{0%{background:color-mix(in srgb, var(--kraft) 75%, var(--paper))} 100%{background:transparent}}
+.base-bar{height:var(--row); display:flex; align-items:center; gap:8px; padding:0 8px 0 10px; background:color-mix(in srgb, var(--kraft) 30%, var(--paper)); border-bottom:1.5px dashed var(--kraft-dk)}
+.bb-tag{flex:none; background:var(--kraft); color:var(--kraft-ink); font-weight:800; font-size:11px; letter-spacing:.07em; text-transform:uppercase; padding:4px 7px; border-radius:4px; transform:rotate(-2deg); box-shadow:0 1px 0 rgba(0,0,0,.15); white-space:nowrap}
+.bb-txt{flex:1; min-width:0; font-family:var(--hand); font-size:15px; line-height:1.1; color:var(--ink-soft)}
+.bb-go{flex:none; border:1.5px solid var(--kraft-ink); background:var(--cream); color:var(--kraft-ink); font-weight:800; font-size:13px; padding:8px 12px; border-radius:999px; white-space:nowrap}
+.bb-go:active{background:var(--paper-2)}
+.list-rows li.now-row{border-bottom:2px solid var(--kraft-dk)}
+.list-rows li.now-row .ln{font-family:var(--serif); font-style:italic; font-weight:900}

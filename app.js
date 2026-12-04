@@ -18,7 +18,17 @@ function saveLocal(){ localStorage.setItem(LKEY, JSON.stringify(L)); }
 
 /* Varias listas con nombre. Cada una puede tener su propio código de familia.
    prefs, tiendas visibles y tiendas propias son comunes a todas. */
-function visibleLists(){ return Object.values(S.lists||{}).filter(l => !l.deleted).sort((a,b) => (a.createdAt||0) - (b.createdAt||0)); }
+/* v11: una sola lista «Ahora» (kind 'now', la del mercado de hoy) y listas base (kind 'base', con nombre). */
+const isNow = l => l?.kind === 'now';
+function visibleLists(){ return Object.values(S.lists||{}).filter(l => !l.deleted).sort((a,b) => (isNow(b) - isNow(a)) || (a.createdAt||0) - (b.createdAt||0)); }
+function nowList(){ return visibleLists().find(isNow); }
+function lname(l){ return !l ? 'Ahora' : isNow(l) ? 'Ahora' : (l.name || 'Lista'); }
+function ensureNow(){
+  const n = nowList(); if (n) return n;
+  const id = uid();
+  S.lists[id] = { id, name:'Ahora', kind:'now', items:{}, family:null, createdAt: now(), updatedAt: now(), nameAt: now() };
+  return S.lists[id];
+}
 function cur(){ return (S.lists && S.currentId && S.lists[S.currentId] && !S.lists[S.currentId].deleted) ? S.lists[S.currentId] : visibleLists()[0]; }
 function attachItems(){ const c = cur(); if (c){ S.items = c.items; S.currentId = c.id; L.family = c.family || null; } }
 function persist(){
@@ -29,15 +39,32 @@ function persist(){
 function commit(){ persist(); sync?.schedule(); }
 
 function migrateLists(){
-  if (S.lists && cur()){ attachItems(); return false; }
-  const id = uid();
-  const items = (S.items && typeof S.items === 'object') ? S.items : {};
-  S.lists = { [id]: { id, name:'Mi lista', items, family: L.family || null, createdAt: now(), updatedAt: now(), nameAt: now() } };
-  S.currentId = id;
-  delete S.items;
+  let changed = false;
+  const hadData = !!(S.lists && cur()) || !!(S.items && Object.keys(S.items).length);
+  if (!(S.lists && cur())){
+    const id = uid();
+    const items = (S.items && typeof S.items === 'object') ? S.items : {};
+    S.lists = { [id]: { id, name:'Mi lista', items, family: L.family || null, createdAt: now(), updatedAt: now(), nameAt: now() } };
+    S.currentId = id;
+    delete S.items;
+    changed = true;
+  }
+  /* Listas base y «Ahora». Criterio: la lista «Mi lista» (la de siempre, sin nombre propio) pasa a ser «Ahora»
+     con todo lo que tenía, y con su código de familia; las listas con nombre quedan como bases.
+     Si no hay «Mi lista», se crea «Ahora» vacía. No se borra ni se esconde nada. */
+  if (!nowList()){
+    const mine = visibleLists().find(l => !l.kind && norm(l.name) === 'mi lista');
+    if (mine) mine.kind = 'now'; else ensureNow();
+    if (hadData && !L.v11note) L.v11note = mine ? 'mi-lista' : 'nueva';
+    changed = true;
+  }
+  const first = nowList();
+  for (const l of visibleLists()){
+    if (l !== first && (isNow(l) || !l.kind)){ l.kind = 'base'; changed = true; }
+  }
   attachItems();
-  persist(); saveLocal();
-  return true;
+  if (changed){ persist(); saveLocal(); }
+  return changed;
 }
 
 function prune(){ // borra lápidas viejas (45 días)
@@ -188,12 +215,19 @@ const groupsHTML = items => secGroups(items).map(g => subHTML(g.sec) + g.items.m
 function itemHTML(it, fresh){
   const who = L.family && it.by && it.by !== L.name ? `<span class="who">· ${esc(it.by)}</span>` : '';
   return `<li class="item ${it.done?'is-done':''} ${fresh?'pop':''}" data-id="${it.id}">
-    <div class="bin">BORRAR</div>
+    <div class="bin">BORRAR</div>${isNow(cur()) ? '' : SEND_HTML}
     <div class="row">
       <button class="tick" type="button" aria-label="${it.done?'Desmarcar':'Marcar'} ${esc(it.name)}">${TICK}</button>
       <div class="txt"><span class="nm">${esc(it.name)}${STRIKE}</span>${displayQty(it)?`<span class="qtyb">${esc(displayQty(it))}</span>`:''}${who}</div>
       <button class="stamp-btn" type="button" data-act="edit" aria-label="Cambiar tienda" style="border:0;background:none;padding:4px">${stamp(it.store)}</button>
     </div></li>`;
+}
+
+const SEND_HTML = `<div class="send"><span class="send-tag"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>PASAR A AHORA</span></div>`;
+function baseBarHTML(){
+  if (isNow(cur())) return '';
+  const n = nowList(); const k = n ? Object.values(n.items||{}).filter(i => !i.deleted && !i.done).length : 0;
+  return `<div class="base-bar"><span class="bb-tag">Lista base</span><span class="bb-txt">deslice a la derecha para pasar a Ahora</span><button type="button" class="bb-go" data-act="gonow">Ahora${k?` · ${k}`:''}</button></div>`;
 }
 
 let freshId = null;
@@ -269,7 +303,7 @@ function render(){
       <button class="clear-btn" data-act="clear">Limpiar</button></div>
       <ul class="items">${done.map(i => itemHTML(i)).join('')}</ul></section>`;
   }
-  listEl.innerHTML = h;
+  listEl.innerHTML = baseBarHTML() + h;
   freshId = null;
   renderStoreHead();
   paintListBtn();
@@ -487,6 +521,25 @@ function removeItem(id){
   pushUndo(`Borrado: ${it.name}`, [id]);
   it.deleted = true; it.updatedAt = now(); commit(); render(); buzz(12);
 }
+/* Deslizar a la derecha en una lista base: copia el producto a «Ahora». En la base no se toca. */
+function copyToNow(id){
+  const src = S.items[id]; if (!src || src.deleted || isNow(cur())) return;
+  const n = ensureNow(); const k = norm(src.name);
+  const dup = Object.values(n.items).find(i => !i.deleted && !i.done && norm(i.name) === k && i.store === src.store);
+  if (dup){
+    if (src.qty){ dup.qty = src.qty; dup.unit = src.unit || ''; }
+    dup.updatedAt = now();
+    toast(`«${src.name}» ya estaba en Ahora`);
+  } else {
+    const it = { ...JSON.parse(JSON.stringify(src)), id:uid(), done:false, doneAt:null, deleted:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
+    n.items[it.id] = it;
+    toast(`Se agregó a Ahora: ${src.name}`);
+  }
+  n.updatedAt = now();
+  persist(); ensureNowSync(); nowSync?.schedule();
+  render(); buzz(10);
+  listEl.querySelector(`.item[data-id="${id}"]`)?.classList.add('sent');
+}
 function clearDone(){
   const st = filteredStore();
   const ids = live().filter(i => i.done && (!st || i.store === st.id)).map(i => i.id); if (!ids.length) return;
@@ -499,17 +552,20 @@ function clearDone(){
 let drag = null;
 listEl.addEventListener('pointerdown', e => {
   const li = e.target.closest('.item'); if (!li || e.target.closest('[data-act]')) return;
-  drag = { li, id:li.dataset.id, x:e.clientX, y:e.clientY, dx:0, active:false, pid:e.pointerId, t:now() };
+  drag = { li, id:li.dataset.id, x:e.clientX, y:e.clientY, dx:0, dir:'', active:false, moved:false, pid:e.pointerId, t:now() };
 });
 listEl.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.pid) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.active){
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)){ drag = null; return; }
-    if (dx < -12 && Math.abs(dx) > Math.abs(dy)){ drag.active = true; drag.li.classList.add('swiping'); try{ drag.li.setPointerCapture(e.pointerId); }catch{} }
-    else return;
+    const canSend = !isNow(cur());
+    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) && (dx < 0 || canSend)){
+      drag.active = true; drag.dir = dx < 0 ? 'l' : 'r'; drag.li.dataset.dir = drag.dir; drag.li.classList.add('swiping'); try{ drag.li.setPointerCapture(e.pointerId); }catch{}
+    } else { if (Math.abs(dx) > 12) drag.moved = true; return; }
   }
-  drag.dx = Math.min(0, dx);
+  if (drag.dir === 'l') drag.dx = Math.min(0, dx);
+  else { drag.dx = Math.max(0, dx); drag.li.classList.toggle('armed', drag.dx > drag.li.offsetWidth * 0.3); }
   drag.li.querySelector('.row').style.transform = `translateX(${drag.dx}px) rotate(${drag.dx/180}deg)`;
 });
 const endDrag = e => {
@@ -517,10 +573,19 @@ const endDrag = e => {
   const d = drag; drag = null;
   const row = d.li.querySelector('.row');
   if (!d.active){
-    if (now() - d.t < 600 && e.type === 'pointerup') toggle(d.id, d.li);
+    if (!d.moved && now() - d.t < 600 && e.type === 'pointerup') toggle(d.id, d.li);
     return;
   }
   const w = d.li.offsetWidth;
+  if (d.dir === 'r'){
+    const go = d.dx > w * 0.3 && e.type === 'pointerup';
+    row.animate([{ transform:row.style.transform }, { transform:'none' }], { duration:260, easing:'cubic-bezier(.2,1.3,.4,1)' }).onfinish = () => {
+      d.li.classList.remove('swiping','armed'); delete d.li.dataset.dir;
+      if (go) copyToNow(d.id);
+    };
+    row.style.transform = '';
+    return;
+  }
   if (d.dx < -w * 0.38){
     row.animate([{ transform:row.style.transform }, { transform:`translateX(${-w}px)` }], { duration:160, easing:'ease-in' }).onfinish = () => removeItem(d.id);
   } else {
@@ -536,6 +601,7 @@ listEl.addEventListener('click', e => {
   if (e.detail === 0 && e.target.closest('.tick')){ const li = e.target.closest('.item'); toggle(li.dataset.id, li); return; }
   const a = e.target.closest('[data-act]'); if (!a) return;
   const act = a.dataset.act;
+  if (act === 'gonow'){ const n = ensureNow(); switchTo(n.id); return; }
   if (act === 'edit') editSheet(a.closest('.item').dataset.id);
   else if (act === 'collapse'){ const st = a.closest('.sec').dataset.store; L.collapsed[st] = !L.collapsed[st]; saveLocal(); render(); }
   else if (act === 'filter' || act === 'addhere'){ const st = a.closest('.sec').dataset.store; goTienda(st, { focus: act==='addhere' }); }
@@ -606,7 +672,7 @@ function editSheet(id){
 function menuSheet(){
   const fam = L.family ? `Familia: ${L.family.label||'conectada'}` : 'Crear o unirse';
   openSheet(`<h2>Mercar</h2><ul class="menu-list">
-    <li><button data-m="lists">Mis listas <small>${esc(cur().name)}</small></button></li>
+    <li><button data-m="lists">Mis listas <small>${esc(lname(cur()))}</small></button></li>
     <li><button data-m="fam">Lista familiar en línea <small>${esc(fam)}</small></button></li>
     <li><button data-m="stores">Mis tiendas <small>mostrar, ocultar, añadir</small></button></li>
     <li><button data-m="order">Ordenar tiendas <small>la que más usa, primero</small></button></li>
@@ -813,7 +879,7 @@ function orderSheet(){
 function buildShare({ store=null, done=false }={}){
   const all = live();
   const stores = allStores().filter(x => !store || x.id === store);
-  const title = `*Lista del mercado*${cur()?.name && cur().name !== 'Mi lista' ? ' — ' + cur().name : ''}`;
+  const title = `*Lista del mercado*${cur() && !isNow(cur()) && cur().name !== 'Mi lista' ? ' — ' + cur().name : ''}`;
   let t = title + '\n', n = 0;
   for (const st of stores){
     const its = all.filter(i => i.store === st.id && (done || !i.done));
@@ -856,20 +922,20 @@ function shareSheet(storeId=null){
 }
 
 /* ================= listas guardadas ================= */
-function paintListBtn(){ const el = $('#listName'); if (el) el.textContent = cur()?.name || 'Mi lista'; }
+function paintListBtn(){ const el = $('#listName'); if (el) el.textContent = lname(cur()); }
 function countLive(list){ return Object.values(list.items||{}).filter(i => !i.deleted).length; }
 
-function newList(name, { items=null, family=null, nameAt=null }={}){
+function newList(name, { items=null, family=null, nameAt=null, kind='base' }={}){
   const id = uid();
   const copied = {};
   if (items){
     for (const it of Object.values(items)){
       if (it.deleted) continue;
       const nid = uid();
-      copied[nid] = { ...JSON.parse(JSON.stringify(it)), id:nid, createdAt:now(), updatedAt:now() };
+      copied[nid] = { ...JSON.parse(JSON.stringify(it)), id:nid, done:false, doneAt:null, createdAt:now(), updatedAt:now() };
     }
   }
-  S.lists[id] = { id, name: (name||'Lista nueva').trim().slice(0,40), items: copied, family: family||null, createdAt: now(), updatedAt: now(), nameAt: nameAt==null? now() : nameAt };
+  S.lists[id] = { id, name: (name||'Lista nueva').trim().slice(0,40), kind, items: copied, family: family||null, createdAt: now(), updatedAt: now(), nameAt: nameAt==null? now() : nameAt };
   return id;
 }
 
@@ -882,6 +948,7 @@ async function switchTo(id){
   famStatus = { relays:0, total:0, members:{} };
   persist(); saveLocal();
   renderPick(); render(); paintListBtn(); paintPill();
+  ensureNowSync();
   if (cur().family?.code) await startFamily(cur().family.code, cur().family.label);
 }
 
@@ -889,7 +956,7 @@ async function saveAs(name){
   const n = (name||'').trim(); if (!n) return null;
   const id = newList(n, { items: cur().items }); // copia local, sin código de familia
   persist();
-  toast(`Se guardó una copia: «${n}»`);
+  toast(`Se guardó como lista base: «${n}»`);
   return id;
 }
 
@@ -904,16 +971,14 @@ function renameList(id, name){
 function deleteList(id){
   const l = S.lists[id]; if (!l) return;
   const wasCurrent = id === cur().id;
+  if (isNow(l)) return; // «Ahora» no se borra: se vacía con la caneca
   if (wasCurrent && sync){ sync.stop(); sync = null; }
   delete S.lists[id];
-  if (!visibleLists().length){
-    const nid = newList('Mi lista', { items:{} });
-    S.currentId = nid;
-  } else if (wasCurrent){
-    S.currentId = visibleLists()[0].id;
-  }
+  const n = ensureNow();
+  if (wasCurrent) S.currentId = n.id;
   attachItems(); persist(); saveLocal();
   renderPick(); render(); paintListBtn(); paintPill();
+  ensureNowSync();
   if (wasCurrent && cur().family?.code) startFamily(cur().family.code, cur().family.label);
 }
 
@@ -930,38 +995,41 @@ function askName(title, value, onOk, { ok='Guardar', hint='' }={}){
 }
 
 function listsSheet(){
-  const rows = visibleLists().map(l => {
-    const n = countLive(l);
-    const meta = `${n} ${n===1?'producto':'productos'}${l.family?' · en familia':''}${l.id===cur().id?' · esta es':''}`;
-    return `<li class="${l.id===cur().id?'is-cur':''}" data-id="${l.id}">
-      <button type="button" class="list-go" data-act="go"><span class="ln">${esc(l.name)}</span><span class="lm">${meta}</span></button>
+  const nl = ensureNow();
+  const meta = l => { const n = countLive(l); return `${n} ${n===1?'producto':'productos'}${l.family?' · en familia':''}${l.id===cur().id?' · esta es':''}`; };
+  const nowRow = `<li class="now-row ${nl.id===cur().id?'is-cur':''}" data-id="${nl.id}">
+      <button type="button" class="list-go" data-act="go"><span class="ln">Ahora</span><span class="lm">la del mercado de hoy · ${meta(nl)}</span></button>
+    </li>`;
+  const bases = visibleLists().filter(l => !isNow(l));
+  const rows = bases.map(l => `<li class="${l.id===cur().id?'is-cur':''}" data-id="${l.id}">
+      <button type="button" class="list-go" data-act="go"><span class="ln">${esc(l.name)}</span><span class="lm">${meta(l)}</span></button>
       <button type="button" class="list-ico" data-act="ren" aria-label="Renombrar">${pencilIco()}</button>
       <button type="button" class="list-ico danger" data-act="del" aria-label="Borrar lista">${miniTrashIco()}</button>
-    </li>`;
-  }).join('');
+    </li>`).join('');
   openSheet(`<h2>Mis listas</h2>
-    <p>Cada lista puede compartirse con su propio código de familia. Lo de «siempre compro esto en tal tienda» se recuerda en todas.</p>
-    <ul class="list-rows">${rows}</ul>
+    <ul class="list-rows">${nowRow}</ul>
+    <label>Listas base</label>
+    <p>Lo que suele comprar, por tipo. En una lista base, deslice un producto a la derecha y pasa a «Ahora»; en la base se queda.</p>
+    ${bases.length ? `<ul class="list-rows">${rows}</ul>` : `<p class="small-note">Todavía no tiene listas base. Cree una con «Lista nueva» o guarde la de ahora con «Guardar como…».</p>`}
     <div class="btn-row" style="margin-top:16px"><button class="btn full" id="lNew">Lista nueva</button></div>
     <div class="btn-row"><button class="btn primary full" id="lAs">Guardar como…</button></div>`, root => {
-    root.querySelector('.list-rows').addEventListener('click', e => {
+    root.querySelectorAll('.list-rows').forEach(ul => ul.addEventListener('click', e => {
       const li = e.target.closest('li'); if (!li) return;
       const id = li.dataset.id, act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'go'){ closeSheet(); switchTo(id); }
       else if (act === 'ren') askName('Renombrar', S.lists[id].name, n => { renameList(id, n); listsSheet(); });
       else if (act === 'del') confirmDeleteList(id);
-    });
-    root.querySelector('#lNew').onclick = () => askName('Lista nueva', '', n => { const id = newList(n); persist(); closeSheet(); switchTo(id); }, { ok:'Crear' });
-    root.querySelector('#lAs').onclick = () => askName('Guardar como', cur().name + ' (copia)', n => { saveAs(n); listsSheet(); }, { ok:'Guardar copia', hint:`Se copia «${esc(cur().name)}» con otro nombre. La copia queda solo en este celular, hasta que la comparta.` });
+    }));
+    root.querySelector('#lNew').onclick = () => askName('Lista nueva', '', n => { const id = newList(n); persist(); closeSheet(); switchTo(id); }, { ok:'Crear', hint:'Queda como lista base, con el nombre que usted le ponga (ej. Aseo del mes, Onces, Asado).' });
+    root.querySelector('#lAs').onclick = () => askName('Guardar como', isNow(cur()) ? '' : cur().name + ' (copia)', n => { saveAs(n); listsSheet(); }, { ok:'Guardar', hint:`Se copia «${esc(lname(cur()))}» como lista base, sin tachados. Queda solo en este celular, hasta que la comparta.` });
   });
 }
 
 function confirmDeleteList(id){
   const l = S.lists[id]; if (!l) return;
   const n = countLive(l);
-  const last = visibleLists().length === 1;
   openSheet(`<h2>¿Borrar «${esc(l.name)}»?</h2>
-    <p>Se quita de este celular${n?` (${n} ${n===1?'producto':'productos'})`:''}. Esto no se puede deshacer.${l.family?' Si está compartida, los demás seguirán viendo su copia.':''}${last?' Como es la única, se creará una «Mi lista» vacía.':''}</p>
+    <p>Se quita de este celular${n?` (${n} ${n===1?'producto':'productos'})`:''}. Esto no se puede deshacer.${l.family?' Si está compartida, los demás seguirán viendo su copia.':''}</p>
     <div class="btn-row"><button class="btn" id="dNo">Cancelar</button><button class="btn danger" id="dYes">Borrar lista</button></div>`, root => {
     root.querySelector('#dNo').onclick = () => listsSheet();
     root.querySelector('#dYes').onclick = () => { deleteList(id); closeSheet(); toast(`Se borró «${l.name}»`); };
@@ -977,7 +1045,7 @@ $('#listBtn').addEventListener('click', listsSheet);
 function emptyList({ store=null }={}){
   const ids = live().filter(i => !store || i.store === store).map(i => i.id);
   if (!ids.length){ toast(store ? 'En esta tienda no hay nada' : 'La lista ya está vacía'); return; }
-  const label = store ? `Se vació ${storeById(store).name}` : `Se vació «${cur().name}»`;
+  const label = store ? `Se vació ${storeById(store).name}` : `Se vació «${lname(cur())}»`;
   pushUndo(label, ids, 8000);
   ids.forEach(id => { S.items[id].deleted = true; S.items[id].updatedAt = now(); });
   commit(); render(); buzz(12);
@@ -992,14 +1060,14 @@ function trashSheet(){
     openSheet(`<h2>Vaciar</h2>
       <p>Está viendo solo <b>${esc(st.name)}</b>. ¿Qué quiere quitar? Después puede deshacerlo unos segundos.</p>
       <div class="btn-row"><button class="btn danger full" id="tStore">Solo ${esc(st.name)} (${nSt})</button></div>
-      <div class="btn-row"><button class="btn danger full" id="tAll">Toda «${esc(cur().name)}» (${n})</button></div>
+      <div class="btn-row"><button class="btn danger full" id="tAll">Toda «${esc(lname(cur()))}» (${n})</button></div>
       <div class="btn-row"><button class="btn full" id="tNo">Cancelar</button></div>`, root => {
       root.querySelector('#tStore').onclick = () => { closeSheet(); emptyList({ store: st.id }); };
       root.querySelector('#tAll').onclick = () => { closeSheet(); emptyList(); };
       root.querySelector('#tNo').onclick = closeSheet;
     });
   } else {
-    openSheet(`<h2>¿Vaciar «${esc(cur().name)}»?</h2>
+    openSheet(`<h2>¿Vaciar «${esc(lname(cur()))}»?</h2>
       <p>Se quitan los ${n} ${n===1?'producto':'productos'}, también los tachados, para empezar de cero. Puede deshacerlo unos segundos.</p>
       <div class="btn-row"><button class="btn" id="tNo">Cancelar</button><button class="btn danger" id="tAll">Vaciar lista</button></div>`, root => {
       root.querySelector('#tNo').onclick = closeSheet;
@@ -1018,8 +1086,8 @@ function newCode(){
 }
 const famLink = code => location.origin + location.pathname + '#familia=' + code;
 
-function syncState(){
-  const c = cur();
+function syncState(list){
+  const c = list || cur();
   return {
     items: c.items,
     storeCfg: S.storeCfg,
@@ -1030,14 +1098,37 @@ function syncState(){
     listMeta: { name: c.name, updatedAt: c.nameAt || c.updatedAt },
   };
 }
-function applyRemote(remote){
-  let changed = mergeInto(S, remote);
+function applyRemote(remote){ return applyRemoteTo(cur(), remote); }
+function applyRemoteTo(list, remote){
+  if (!list) return false;
+  const isCur = list.id === cur().id;
+  for (const col of ['storeCfg','customStores','customUnits','sectionPrefs','prefs']) S[col] ||= {};
+  const target = isCur ? S : { items: list.items, storeCfg:S.storeCfg, customStores:S.customStores, customUnits:S.customUnits, sectionPrefs:S.sectionPrefs, prefs:S.prefs };
+  let changed = mergeInto(target, remote);
   const meta = remote?.listMeta;
-  if (meta?.name && (meta.updatedAt||0) > (cur().nameAt||0)){
-    cur().name = meta.name; cur().nameAt = meta.updatedAt; changed = true; paintListBtn();
+  if (meta?.name && (meta.updatedAt||0) > (list.nameAt||0)){
+    list.name = meta.name; list.nameAt = meta.updatedAt; changed = true; paintListBtn();
   }
-  if (changed){ rebuildUnits(); persist(); render(); renderPick(); sync?.schedule(); }
+  if (changed){ rebuildUnits(); persist(); render(); renderPick(); (isCur ? sync : nowSync)?.schedule(); }
   return changed;
+}
+/* «Ahora» con código de familia sigue sincronizando aunque usted esté viendo una lista base,
+   para que lo que pase con el deslizado llegue a la familia. */
+let nowSync = null;
+function ensureNowSync(){
+  const n = nowList(); const code = n?.family?.code;
+  const need = !!code && n.id !== cur()?.id && cur()?.family?.code !== code;
+  if (!need){ if (nowSync){ nowSync.stop(); nowSync = null; } return; }
+  if (nowSync && nowSync.code === code && nowSync.listId === n.id) return;
+  nowSync?.stop();
+  const s = new FamilySync({
+    code, deviceId: L.deviceId, deviceName: L.name || 'Alguien',
+    getState: () => syncState(nowList()),
+    onRemote: r => { const l = nowList(); if (l && l.id === s.listId) applyRemoteTo(l, r); },
+    onStatus: () => {},
+  });
+  s.listId = n.id; nowSync = s;
+  s.start().then(() => { if (nowSync === s) s.schedule(); });
 }
 async function startFamily(code, label, { joining=false }={}){
   sync?.stop();
@@ -1054,11 +1145,13 @@ async function startFamily(code, label, { joining=false }={}){
   await sync.start();
   sync.schedule();
   paintPill(); paintListBtn();
+  ensureNowSync();
 }
 function leaveFamily(){
   sync?.stop(); sync = null;
   cur().family = null; L.family = null; cur().updatedAt = now();
   persist(); saveLocal(); paintPill(); paintListBtn();
+  ensureNowSync();
 }
 
 function paintPill(){
@@ -1089,21 +1182,21 @@ function familySheet(){
       <div class="btn-row"><button class="btn primary full" id="fNew">Crear lista familiar</button></div>
       <label for="fCode" style="margin-top:22px">¿Ya le pasaron un código?</label><input class="field" id="fCode" placeholder="guayaba-tinto-arepa-1234" autocapitalize="off">
       <div class="btn-row"><button class="btn full" id="fJoin">Unirme</button></div>
-      <p class="small-note">El código queda ligado a <b>«${esc(cur().name)}»</b>. Las otras listas se comparten por separado. Lo que ya tenga en esta se suma a la de la familia.</p>`, root => {
+      <p class="small-note">El código queda ligado a <b>«${esc(lname(cur()))}»</b>. Las otras listas se comparten por separado. Lo que ya tenga en esta se suma a la de la familia.</p>`, root => {
       const nm = () => { const v = root.querySelector('#fName').value.trim(); if (!v){ root.querySelector('#fName').focus(); toast('Escriba su nombre primero'); return null; } L.name = v; saveLocal(); return v; };
       root.querySelector('#fNew').onclick = async () => { if (!nm()) return; const c = newCode(); await startFamily(c, 'Familia'); familySheet(); };
       root.querySelector('#fJoin').onclick = async () => { if (!nm()) return; const c = normalizeCode(root.querySelector('#fCode').value); if (c.split('-').length < 3){ toast('Ese código no parece completo'); return; } await startFamily(c, 'Familia', { joining:true }); familySheet(); };
     });
   } else {
     openSheet(`<h2>Lista familiar</h2>
-      <div class="code-card"><div class="code">${esc(L.family.code)}</div><small>Código de «${esc(cur().name)}» · quien lo tenga entra a esta lista, no a las otras</small></div>
+      <div class="code-card"><div class="code">${esc(L.family.code)}</div><small>Código de «${esc(lname(cur()))}» · quien lo tenga entra a esta lista, no a las otras</small></div>
       <div class="btn-row"><button class="btn primary" id="fShare">Invitar por WhatsApp</button><button class="btn" id="fCopy">Copiar</button></div>
       <div id="famLive" style="margin-top:14px"></div>
       <label for="fName2">Su nombre en la lista</label><input class="field" id="fName2" value="${esc(L.name)}" maxlength="16">
       <div class="btn-row"><button class="btn danger full" id="fLeave">Salir de la familia (la lista queda en este celular)</button></div>`, root => {
       paintFamLive();
       const link = famLink(L.family.code);
-      const msg = `Únase a «${cur().name}» en Mercar: ${link}\n(código: ${L.family.code})`;
+      const msg = `Únase a «${lname(cur())}» en Mercar: ${link}\n(código: ${L.family.code})`;
       root.querySelector('#fShare').onclick = () => { if (navigator.share) navigator.share({ text: msg }).catch(()=>{}); else window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
       root.querySelector('#fCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Enlace copiado'); } catch { toast(link); } };
       root.querySelector('#fName2').onchange = e => { L.name = e.target.value.trim() || L.name; saveLocal(); if (sync){ sync.deviceName = L.name; sync.schedule(); } };
@@ -1151,6 +1244,19 @@ if (hm){
     });
   }
 } else if (cur()?.family?.code) startFamily(cur().family.code, cur().family.label);
+ensureNowSync();
+/* aviso de una sola vez al pasar a v11 */
+if (L.v11note && L.v11note !== 'visto' && !hm){
+  const fromMine = L.v11note === 'mi-lista';
+  setTimeout(() => {
+    if (!$('#sheet').hidden) return;
+    L.v11note = 'visto'; saveLocal();
+    openSheet(`<h2>Ahora y listas base</h2>
+      <p><b>«Ahora»</b> es la lista del mercado de hoy${fromMine ? ': quedó con todo lo que tenía en «Mi lista»' : ''}. Se comparte igual que siempre.</p>
+      <p>Sus listas con nombre quedaron como <b>listas base</b>. En una base, deslice un producto a la <b>derecha</b> para pasarlo a Ahora; en la base se queda. A la <b>izquierda</b> sigue borrando.</p>
+      <div class="btn-row"><button class="btn primary full" id="v11Ok" type="button">Entendido</button></div>`, root => { root.querySelector('#v11Ok').onclick = closeSheet; });
+  }, 900);
+}
 
 /* ================= instalar en la pantalla de inicio ================= */
 function isStandalone(){
@@ -1221,4 +1327,4 @@ maybeInstallHint();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { copyToNow, nowList, ensureNowSync, lname, get nowSync(){ return nowSync; }, SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
