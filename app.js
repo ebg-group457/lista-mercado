@@ -501,6 +501,7 @@ function snapshot(ids){ return ids.map(id => JSON.parse(JSON.stringify(S.items[i
 function pushUndo(label, ids, ms){ undoStack.push(snapshot(ids)); if (undoStack.length > 20) undoStack.shift(); toast(label, true, ms||4500); }
 function undo(){
   const snap = undoStack.pop(); if (!snap) return;
+  if (snap.move){ undoMove(snap.move); return; }
   for (const it of snap){ S.items[it.id] = { ...it, updatedAt: now() }; }
   commit(); render(); hideToast(); buzz(10);
 }
@@ -536,7 +537,7 @@ function copyToNow(id){
     toast(`Se agregó a Ahora: ${src.name}`);
   }
   n.updatedAt = now();
-  persist(); ensureNowSync(); nowSync?.schedule();
+  persist(); ensureNowSync(); publishList(nowList());
   render(); buzz(10);
   listEl.querySelector(`.item[data-id="${id}"]`)?.classList.add('sent');
 }
@@ -630,6 +631,53 @@ function closeSheet(){ $('#sheet').hidden = true; $('#scrim').hidden = true; }
 $('#scrim').addEventListener('click', closeSheet);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
+/* ================= v12: mover un producto a otra lista ================= */
+function otherLists(){ return visibleLists().filter(l => l.id !== cur().id); }
+function moveBlockHTML(it){
+  const others = otherLists();
+  if (!others.length) return `<label>Mover a otra lista</label><p class="small-note mv-none">Solo tiene esta lista. Cree otra en «Mis listas» y aquí podrá mover «${esc(it.name)}».</p>`;
+  return `<label>Mover a otra lista</label>
+    <div class="mv-list" id="eMove">${others.map(l => `<button type="button" class="mv-btn${isNow(l)?' is-now':''}" data-to="${l.id}"><span class="mv-name">${esc(lname(l))}</span><span class="mv-meta">${isNow(l)?'la del día':'lista base'}${l.family?' · en familia':''}</span></button>`).join('')}</div>
+    <p class="small-note">Sale de «${esc(lname(cur()))}» y pasa a la lista que escoja. Puede deshacerlo.</p>`;
+}
+function moveItemTo(id, toId, form=null){
+  const src = S.items[id]; const from = cur(); const to = S.lists[toId];
+  if (!src || src.deleted || !to || to.deleted || to.id === from.id) return;
+  const f = form || { name: src.name, qty: src.qty, unit: src.unit, store: src.store, section: src.section };
+  const k = norm(f.name);
+  const dup = Object.values(to.items).find(i => !i.deleted && !i.done && norm(i.name) === k && i.store === f.store);
+  const rec = { fromId: from.id, toId, srcId: id, srcBefore: JSON.parse(JSON.stringify(src)) };
+  if (dup){
+    rec.dupId = dup.id; rec.dupBefore = JSON.parse(JSON.stringify(dup));
+    if (f.qty){ dup.qty = f.qty; dup.unit = f.unit || ''; }
+    dup.updatedAt = now();
+  } else {
+    const nid = uid();
+    to.items[nid] = { ...JSON.parse(JSON.stringify(src)), id:nid, name:f.name, qty:f.qty, unit:f.unit||'', store:f.store, section:f.section, deleted:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
+    rec.newId = nid;
+  }
+  src.deleted = true; src.updatedAt = now();
+  to.updatedAt = now();
+  undoStack.push({ move: rec }); if (undoStack.length > 20) undoStack.shift();
+  toast(dup ? `«${f.name}» ya estaba en ${lname(to)}` : `Se movió a ${lname(to)}: ${f.name}`, true, 7000);
+  commit();
+  refreshListSyncs();
+  publishList(to);
+  render(); buzz(10);
+}
+function undoMove(rec){
+  const from = S.lists[rec.fromId], to = S.lists[rec.toId];
+  if (!from || from.deleted || !to || to.deleted){ toast('Esa lista ya no existe'); return; }
+  from.items[rec.srcId] = { ...rec.srcBefore, deleted:false, updatedAt: now() };
+  if (rec.newId && to.items[rec.newId]) to.items[rec.newId] = { ...to.items[rec.newId], deleted:true, updatedAt: now() };
+  if (rec.dupId && to.items[rec.dupId]) to.items[rec.dupId] = { ...rec.dupBefore, updatedAt: now() };
+  from.updatedAt = now(); to.updatedAt = now();
+  persist();
+  refreshListSyncs();
+  publishList(from); publishList(to);
+  render(); hideToast(); buzz(10);
+}
+
 function editSheet(id){
   const it = S.items[id]; if (!it) return;
   let st = it.store;
@@ -642,7 +690,20 @@ function editSheet(id){
       <select class="field" id="eUnit" aria-label="Unidad">${[...unitsByLabel(), ...(eUnit && !allUnits().some(u => u.id===eUnit) ? [unitById(eUnit)] : [])].map(u => `<option value="${esc(u.id)}" ${u.id===eUnit?'selected':''}>${esc(u.id? (u.label):'Sin unidad')}</option>`).join('')}</select></div>
     <label>Comprar en</label><div class="grid-stamps" id="eStores">${visibleStores().map(s => `<button type="button" class="pick" role="radio" aria-checked="${s.id===st}" data-store="${s.id}">${stamp(s,'lg')}</button>`).join('')}</div>
     <label for="eSec">Sección del supermercado</label><select class="field" id="eSec" aria-label="Sección">${SECTIONS_AZ.map(x => `<option value="${x.id}" ${x.id===curSec?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+    ${moveBlockHTML(it)}
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
+    root.querySelector('#eMove')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-to]'); if (!b) return;
+      const name = root.querySelector('#eName').value.trim() || it.name;
+      let qty = root.querySelector('#eQty').value.trim();
+      let unit = root.querySelector('#eUnit').value;
+      const p = parseQtyUnit(qty); if (p){ qty = p.qty; unit = p.unit; }
+      const store = st;
+      const secPick = root.querySelector('#eSec').value;
+      const section = secPick !== curSec ? secPick : (norm(name) !== norm(it.name) ? sectionFor(name) : it.section);
+      closeSheet();
+      moveItemTo(id, b.dataset.to, { name, qty, unit, store, section });
+    });
     root.querySelector('#eStores').addEventListener('click', e => {
       const b = e.target.closest('.pick'); if (!b) return; st = b.dataset.store;
       root.querySelectorAll('#eStores .pick').forEach(x => x.setAttribute('aria-checked', String(x === b))); buzz(6);
@@ -1109,27 +1170,44 @@ function applyRemoteTo(list, remote){
   if (meta?.name && (meta.updatedAt||0) > (list.nameAt||0)){
     list.name = meta.name; list.nameAt = meta.updatedAt; changed = true; paintListBtn();
   }
-  if (changed){ rebuildUnits(); persist(); render(); renderPick(); (isCur ? sync : nowSync)?.schedule(); }
+  if (changed){ rebuildUnits(); persist(); render(); renderPick(); if (isCur) sync?.schedule(); else sideSyncs.get(list.id)?.schedule(); }
   return changed;
 }
-/* «Ahora» con código de familia sigue sincronizando aunque usted esté viendo una lista base,
-   para que lo que pase con el deslizado llegue a la familia. */
-let nowSync = null;
-function ensureNowSync(){
-  const n = nowList(); const code = n?.family?.code;
-  const need = !!code && n.id !== cur()?.id && cur()?.family?.code !== code;
-  if (!need){ if (nowSync){ nowSync.stop(); nowSync = null; } return; }
-  if (nowSync && nowSync.code === code && nowSync.listId === n.id) return;
-  nowSync?.stop();
-  const s = new FamilySync({
-    code, deviceId: L.deviceId, deviceName: L.name || 'Alguien',
-    getState: () => syncState(nowList()),
-    onRemote: r => { const l = nowList(); if (l && l.id === s.listId) applyRemoteTo(l, r); },
-    onStatus: () => {},
-  });
-  s.listId = n.id; nowSync = s;
-  s.start().then(() => { if (nowSync === s) s.schedule(); });
+/* Una lista con código de familia que no es la que está abierta (por ejemplo «Ahora» mientras usted ve una base,
+   o una base con familia propia a la que se movió un producto) sigue conectada por su cuenta, para que los cambios
+   le lleguen a esa familia sin esperar a que usted abra esa lista. */
+let sideSyncs = new Map(); // listId -> FamilySync
+let nowSync = null; // el lateral de «Ahora», si está activo
+function publishList(list){
+  if (!list) return;
+  if (list.id === cur()?.id){ sync?.schedule(); return; }
+  sideSyncs.get(list.id)?.schedule();
 }
+function refreshListSyncs(){
+  const c = cur();
+  const want = new Map();
+  for (const l of visibleLists()){
+    const code = l.family?.code;
+    if (!code || l.id === c?.id || c?.family?.code === code) continue;
+    want.set(l.id, code);
+  }
+  for (const [id, s] of [...sideSyncs]){
+    if (want.get(id) !== s.code){ s.stop(); sideSyncs.delete(id); }
+  }
+  for (const [id, code] of want){
+    if (sideSyncs.has(id)) continue;
+    const s = new FamilySync({
+      code, deviceId: L.deviceId, deviceName: L.name || 'Alguien',
+      getState: () => syncState(S.lists[id]),
+      onRemote: r => { const l = S.lists[id]; if (l && !l.deleted && l.id !== cur()?.id) applyRemoteTo(l, r); },
+      onStatus: () => {},
+    });
+    s.listId = id; sideSyncs.set(id, s);
+    s.start().then(() => { if (sideSyncs.get(id) === s) s.schedule(); });
+  }
+  nowSync = sideSyncs.get(nowList()?.id) || null;
+}
+function ensureNowSync(){ refreshListSyncs(); }
 async function startFamily(code, label, { joining=false }={}){
   sync?.stop();
   const fam = { code: normalizeCode(code), label: label || cur().family?.label || L.family?.label || 'Familia' };
@@ -1327,4 +1405,4 @@ maybeInstallHint();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { copyToNow, nowList, ensureNowSync, lname, get nowSync(){ return nowSync; }, SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { moveItemTo, get sideSyncs(){ return sideSyncs; }, copyToNow, nowList, ensureNowSync, lname, get nowSync(){ return nowSync; }, SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };

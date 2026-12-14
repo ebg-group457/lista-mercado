@@ -346,3 +346,14 @@ select.field{font-family:var(--ui); font-size:15px; font-weight:700; appearance:
 .bb-go:active{background:var(--paper-2)}
 .list-rows li.now-row{border-bottom:2px solid var(--kraft-dk)}
 .list-rows li.now-row .ln{font-family:var(--serif); font-style:italic; font-weight:900}
+
+/* ---------- v12: mover un producto a otra lista ---------- */
+.mv-list{display:flex; flex-wrap:wrap; gap:8px}
+.mv-btn{display:flex; flex-direction:column; align-items:flex-start; gap:1px; min-height:48px; padding:7px 14px 6px; border:2px dashed var(--kraft-dk); border-radius:10px; background:color-mix(in srgb, var(--kraft) 22%, var(--paper)); color:var(--ink); text-align:left}
+.mv-btn.is-now{border-style:solid; border-color:var(--kraft-ink); background:var(--kraft); color:var(--kraft-ink)}
+.mv-btn:active{transform:translateY(1px); background:var(--paper-2)}
+.mv-name{font-family:var(--hand); font-size:20px; font-weight:700; line-height:1.1}
+.mv-btn.is-now .mv-name{font-family:var(--serif); font-style:italic; font-weight:900}
+.mv-meta{font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-soft)}
+.mv-btn.is-now .mv-meta{color:var(--kraft-ink); opacity:.8}
+.mv-none{margin-top:2px}
