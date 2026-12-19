@@ -502,6 +502,7 @@ function pushUndo(label, ids, ms){ undoStack.push(snapshot(ids)); if (undoStack.
 function undo(){
   const snap = undoStack.pop(); if (!snap) return;
   if (snap.move){ undoMove(snap.move); return; }
+  if (snap.copy){ undoCopy(snap.copy); return; }
   for (const it of snap){ S.items[it.id] = { ...it, updatedAt: now() }; }
   commit(); render(); hideToast(); buzz(10);
 }
@@ -635,10 +636,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 function otherLists(){ return visibleLists().filter(l => l.id !== cur().id); }
 function moveBlockHTML(it){
   const others = otherLists();
-  if (!others.length) return `<label>Mover a otra lista</label><p class="small-note mv-none">Solo tiene esta lista. Cree otra en «Mis listas» y aquí podrá mover «${esc(it.name)}».</p>`;
-  return `<label>Mover a otra lista</label>
+  if (!others.length) return `<label>Llevar a otra lista</label><p class="small-note mv-none">Solo tiene esta lista. Cree otra en «Mis listas» y aquí podrá copiar o mover «${esc(it.name)}».</p>`;
+  return `<label>Llevar a otra lista</label>
+    <div class="mv-seg" id="eMode" role="radiogroup" aria-label="Copiar o mover">
+      <button type="button" role="radio" aria-checked="true" data-mode="copy">Copiar</button>
+      <button type="button" role="radio" aria-checked="false" data-mode="move">Mover</button>
+    </div>
     <div class="mv-list" id="eMove">${others.map(l => `<button type="button" class="mv-btn${isNow(l)?' is-now':''}" data-to="${l.id}"><span class="mv-name">${esc(lname(l))}</span><span class="mv-meta">${isNow(l)?'la del día':'lista base'}${l.family?' · en familia':''}</span></button>`).join('')}</div>
-    <p class="small-note">Sale de «${esc(lname(cur()))}» y pasa a la lista que escoja. Puede deshacerlo.</p>`;
+    <p class="small-note" id="eModeNote">Sigue igual en «${esc(lname(cur()))}» y se agrega una copia a la lista que escoja. Puede deshacerlo.</p>`;
 }
 function moveItemTo(id, toId, form=null){
   const src = S.items[id]; const from = cur(); const to = S.lists[toId];
@@ -665,6 +670,42 @@ function moveItemTo(id, toId, form=null){
   publishList(to);
   render(); buzz(10);
 }
+/* v13: copiar un producto a otra lista. El original no se toca, aunque se haya cambiado algo en Editar. */
+function copyItemTo(id, toId, form=null){
+  const src = S.items[id]; const from = cur(); const to = S.lists[toId];
+  if (!src || src.deleted || !to || to.deleted || to.id === from.id) return;
+  const f = form || { name: src.name, qty: src.qty, unit: src.unit, store: src.store, section: src.section };
+  const k = norm(f.name);
+  const dup = Object.values(to.items).find(i => !i.deleted && !i.done && norm(i.name) === k && i.store === f.store);
+  const rec = { fromId: from.id, toId };
+  if (dup){
+    rec.dupId = dup.id; rec.dupBefore = JSON.parse(JSON.stringify(dup));
+    if (f.qty){ dup.qty = f.qty; dup.unit = f.unit || ''; dup.updatedAt = now(); }
+  } else {
+    const nid = uid();
+    to.items[nid] = { ...JSON.parse(JSON.stringify(src)), id:nid, name:f.name, qty:f.qty, unit:f.unit||'', store:f.store, section:f.section, done:false, doneAt:null, deleted:false, createdAt:now(), updatedAt:now(), by:L.name||'' };
+    rec.newId = nid;
+  }
+  to.updatedAt = now();
+  undoStack.push({ copy: rec }); if (undoStack.length > 20) undoStack.shift();
+  toast(dup ? `«${f.name}» ya estaba en ${lname(to)}` : `Se copió a ${lname(to)}: ${f.name}`, true, 7000);
+  persist();
+  refreshListSyncs();
+  publishList(to);
+  render(); buzz(10);
+}
+function undoCopy(rec){
+  const to = S.lists[rec.toId];
+  if (!to || to.deleted){ toast('Esa lista ya no existe'); return; }
+  if (rec.newId && to.items[rec.newId]) to.items[rec.newId] = { ...to.items[rec.newId], deleted:true, updatedAt: now() };
+  if (rec.dupId && to.items[rec.dupId]) to.items[rec.dupId] = { ...rec.dupBefore, updatedAt: now() };
+  to.updatedAt = now();
+  persist();
+  refreshListSyncs();
+  publishList(to);
+  render(); hideToast(); buzz(10);
+}
+
 function undoMove(rec){
   const from = S.lists[rec.fromId], to = S.lists[rec.toId];
   if (!from || from.deleted || !to || to.deleted){ toast('Esa lista ya no existe'); return; }
@@ -692,6 +733,16 @@ function editSheet(id){
     <label for="eSec">Sección del supermercado</label><select class="field" id="eSec" aria-label="Sección">${SECTIONS_AZ.map(x => `<option value="${x.id}" ${x.id===curSec?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
     ${moveBlockHTML(it)}
     <div class="btn-row"><button class="btn danger" id="eDel">Borrar</button><button class="btn primary" id="eSave">Guardar</button></div>`, root => {
+    let carryMode = 'copy';
+    root.querySelector('#eMode')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-mode]'); if (!b) return;
+      carryMode = b.dataset.mode;
+      root.querySelectorAll('#eMode [data-mode]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+      root.querySelector('#eModeNote').textContent = carryMode === 'move'
+        ? `Sale de «${lname(cur())}» y pasa a la lista que escoja. Puede deshacerlo.`
+        : `Sigue igual en «${lname(cur())}» y se agrega una copia a la lista que escoja. Puede deshacerlo.`;
+      buzz(5);
+    });
     root.querySelector('#eMove')?.addEventListener('click', e => {
       const b = e.target.closest('[data-to]'); if (!b) return;
       const name = root.querySelector('#eName').value.trim() || it.name;
@@ -702,7 +753,8 @@ function editSheet(id){
       const secPick = root.querySelector('#eSec').value;
       const section = secPick !== curSec ? secPick : (norm(name) !== norm(it.name) ? sectionFor(name) : it.section);
       closeSheet();
-      moveItemTo(id, b.dataset.to, { name, qty, unit, store, section });
+      if (carryMode === 'move') moveItemTo(id, b.dataset.to, { name, qty, unit, store, section });
+      else copyItemTo(id, b.dataset.to, { name, qty, unit, store, section });
     });
     root.querySelector('#eStores').addEventListener('click', e => {
       const b = e.target.closest('.pick'); if (!b) return; st = b.dataset.store;
@@ -1405,4 +1457,4 @@ maybeInstallHint();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // para pruebas / capturas
-window.__mercar = { moveItemTo, get sideSyncs(){ return sideSyncs; }, copyToNow, nowList, ensureNowSync, lname, get nowSync(){ return nowSync; }, SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
+window.__mercar = { copyItemTo, moveItemTo, get sideSyncs(){ return sideSyncs; }, copyToNow, nowList, ensureNowSync, lname, get nowSync(){ return nowSync; }, SECTIONS_AZ, allUnits, unitsByLabel, isStandalone, installFlow, howSheet, applyRemote, syncState, buildShare, shareSheet, orderSheet, allStores, sectionOf, sectionFor, secGroups, newStoreSheet, unitSheet, guessPlural, unitMatches, formatQty, parseQtyUnit, get S(){ return S; }, get L(){ return L; }, render, startFamily, switchTo, newList, saveAs, listsSheet, emptyList, cur };
